@@ -11,6 +11,8 @@ import {
   TARGET_TEAM_KILLS,
   TEAMS,
   WEAPONS,
+  createInitialAmmoMap,
+  createInitialReserveMap,
 } from './src/shared/types.ts';
 import type {
   ClientMessage,
@@ -118,21 +120,11 @@ function pickTeamForJoin(room: InternalRoom, preferred?: TeamId): TeamId | null 
 }
 
 function createInitialAmmo(): Record<WeaponId, number> {
-  return {
-    m416: WEAPONS.m416.magSize,
-    akm: WEAPONS.akm.magSize,
-    ump45: WEAPONS.ump45.magSize,
-    awm: WEAPONS.awm.magSize,
-  };
+  return createInitialAmmoMap();
 }
 
 function createInitialReserve(): Record<WeaponId, number> {
-  return {
-    m416: 120,
-    akm: 90,
-    ump45: 100,
-    awm: 15,
-  };
+  return createInitialReserveMap();
 }
 
 function createPlayer(id: string, name: string, team: TeamId, isHost: boolean): PlayerState {

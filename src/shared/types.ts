@@ -2,7 +2,19 @@ export type GameMode = 'elimination' | 'respawn';
 export type DetectionMode = 'color' | 'free';
 export type TeamId = 'alpha' | 'bravo';
 export type RoomPhase = 'lobby' | 'countdown' | 'playing' | 'ended';
-export type WeaponId = 'm416' | 'akm' | 'ump45' | 'awm';
+export type WeaponId =
+  | 'm416'
+  | 'akm'
+  | 'groza'
+  | 'aug'
+  | 'ump45'
+  | 'vector'
+  | 'dp28'
+  | 's12k'
+  | 'kar98k'
+  | 'm24'
+  | 'awm'
+  | 'p92';
 
 export interface HsvColor {
   h: number; // 0..360
@@ -44,8 +56,10 @@ export interface WeaponDef {
   headshotMult: number;
   fireRateMs: number;
   magSize: number;
+  reserve: number;
   reloadMs: number;
   zoomScale: number;
+  scopeLabel?: string;
   isAuto: boolean;
   isSniper: boolean;
 }
@@ -57,8 +71,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     category: 'رشاش متوازن',
     damage: 18,
     headshotMult: 1.8,
-    fireRateMs: 160,
+    fireRateMs: 145,
     magSize: 30,
+    reserve: 120,
     reloadMs: 1700,
     zoomScale: 1.9,
     isAuto: true,
@@ -67,45 +82,188 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   akm: {
     id: 'akm',
     name: 'AKM',
-    category: 'ضرر عالي',
+    category: 'رشاش تقيل',
     damage: 25,
     headshotMult: 1.8,
-    fireRateMs: 210,
+    fireRateMs: 195,
     magSize: 30,
+    reserve: 90,
     reloadMs: 1950,
     zoomScale: 1.8,
+    isAuto: true,
+    isSniper: false,
+  },
+  groza: {
+    id: 'groza',
+    name: 'GROZA',
+    category: 'رشاش دروب',
+    damage: 26,
+    headshotMult: 1.8,
+    fireRateMs: 125,
+    magSize: 30,
+    reserve: 120,
+    reloadMs: 1850,
+    zoomScale: 1.8,
+    isAuto: true,
+    isSniper: false,
+  },
+  aug: {
+    id: 'aug',
+    name: 'AUG',
+    category: 'رشاش سريع',
+    damage: 19,
+    headshotMult: 1.8,
+    fireRateMs: 135,
+    magSize: 30,
+    reserve: 120,
+    reloadMs: 1800,
+    zoomScale: 2.0,
     isAuto: true,
     isSniper: false,
   },
   ump45: {
     id: 'ump45',
     name: 'UMP45',
-    category: 'سريع جداً',
-    damage: 14,
+    category: 'رشاش خفيف',
+    damage: 15,
     headshotMult: 1.7,
     fireRateMs: 115,
     magSize: 25,
+    reserve: 100,
     reloadMs: 1400,
     zoomScale: 1.5,
     isAuto: true,
     isSniper: false,
   },
-  awm: {
-    id: 'awm',
-    name: 'AWM',
-    category: 'قناصة سكوب',
-    damage: 55,
+  vector: {
+    id: 'vector',
+    name: 'Vector',
+    category: 'طلقة صاروخ',
+    damage: 12,
+    headshotMult: 1.65,
+    fireRateMs: 75,
+    magSize: 25,
+    reserve: 125,
+    reloadMs: 1350,
+    zoomScale: 1.45,
+    isAuto: true,
+    isSniper: false,
+  },
+  dp28: {
+    id: 'dp28',
+    name: 'DP-28',
+    category: 'رشاش ثقيل',
+    damage: 24,
+    headshotMult: 1.75,
+    fireRateMs: 180,
+    magSize: 47,
+    reserve: 141,
+    reloadMs: 2600,
+    zoomScale: 2.2,
+    isAuto: true,
+    isSniper: false,
+  },
+  s12k: {
+    id: 's12k',
+    name: 'S12K',
+    category: 'شوتجن قريب',
+    damage: 42,
+    headshotMult: 1.5,
+    fireRateMs: 420,
+    magSize: 8,
+    reserve: 32,
+    reloadMs: 2100,
+    zoomScale: 1.3,
+    isAuto: false,
+    isSniper: false,
+  },
+  kar98k: {
+    id: 'kar98k',
+    name: 'Kar98k',
+    category: 'قناصة 4x',
+    damage: 45,
     headshotMult: 1.9,
-    fireRateMs: 1150,
+    fireRateMs: 1100,
     magSize: 5,
-    reloadMs: 2300,
-    zoomScale: 3.4,
+    reserve: 25,
+    reloadMs: 2250,
+    zoomScale: 2.8,
+    scopeLabel: '4x',
     isAuto: false,
     isSniper: true,
   },
+  m24: {
+    id: 'm24',
+    name: 'M24',
+    category: 'قناصة 6x',
+    damage: 48,
+    headshotMult: 1.95,
+    fireRateMs: 1080,
+    magSize: 5,
+    reserve: 25,
+    reloadMs: 2200,
+    zoomScale: 3.1,
+    scopeLabel: '6x',
+    isAuto: false,
+    isSniper: true,
+  },
+  awm: {
+    id: 'awm',
+    name: 'AWM',
+    category: 'قناصة 8x',
+    damage: 58,
+    headshotMult: 2.0,
+    fireRateMs: 1200,
+    magSize: 5,
+    reserve: 20,
+    reloadMs: 2400,
+    zoomScale: 3.5,
+    scopeLabel: '8x',
+    isAuto: false,
+    isSniper: true,
+  },
+  p92: {
+    id: 'p92',
+    name: 'P92',
+    category: 'مسدس خفيف',
+    damage: 14,
+    headshotMult: 1.75,
+    fireRateMs: 240,
+    magSize: 15,
+    reserve: 60,
+    reloadMs: 1250,
+    zoomScale: 1.35,
+    isAuto: false,
+    isSniper: false,
+  },
 };
 
-export const WEAPON_ORDER: WeaponId[] = ['m416', 'akm', 'ump45', 'awm'];
+export const WEAPON_ORDER: WeaponId[] = [
+  'm416',
+  'akm',
+  'groza',
+  'aug',
+  'ump45',
+  'vector',
+  'dp28',
+  's12k',
+  'kar98k',
+  'm24',
+  'awm',
+  'p92',
+];
+
+export function createInitialAmmoMap(): Record<WeaponId, number> {
+  const out = {} as Record<WeaponId, number>;
+  for (const id of WEAPON_ORDER) out[id] = WEAPONS[id].magSize;
+  return out;
+}
+
+export function createInitialReserveMap(): Record<WeaponId, number> {
+  const out = {} as Record<WeaponId, number>;
+  for (const id of WEAPON_ORDER) out[id] = WEAPONS[id].reserve;
+  return out;
+}
 
 export const MAX_TEAM_SIZE = 4;
 export const MAX_PLAYERS_PER_ROOM = MAX_TEAM_SIZE * 2;

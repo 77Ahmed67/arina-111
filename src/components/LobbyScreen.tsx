@@ -13,11 +13,14 @@ import {
   Share2,
   Users,
   VideoOff,
+  Volume2,
   WifiOff,
 } from 'lucide-react';
 import {
   MAX_TEAM_SIZE,
   TEAMS,
+  WEAPON_ORDER,
+  WEAPONS,
   type DetectionMode,
   type GameMode,
   type HsvColor,
@@ -28,6 +31,7 @@ import type { CameraState } from '../hooks/useCamera';
 import type { P2PRoomState } from '../hooks/useP2PRoom';
 import type { TransportMode } from '../App';
 import { ASSETS } from '../lib/assets';
+import { soundEngine } from '../lib/audio';
 import { ColorCalibratorModal } from './ColorCalibratorModal';
 import { NearbyPairing } from './NearbyPairing';
 import { QrScannerModal } from './QrScannerModal';
@@ -615,6 +619,32 @@ export function LobbyScreen({
                       placeholder="مثال: أحمد"
                       className="w-full min-h-[46px] rounded-xl border border-white/15 bg-[#121820]/90 px-4 text-sm font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
                     />
+                  </div>
+                </div>
+
+                {/* Quick Weapon Sound Preview (All 12 Weapons) */}
+                <div className="pt-1 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                    <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+                    <span>جرّب صوت كل الأسلحة ({WEAPON_ORDER.length} سلاح):</span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                    {WEAPON_ORDER.map((wId) => (
+                      <button
+                        key={wId}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.unlock();
+                          soundEngine.playGunshot(wId, 1);
+                        }}
+                        className="flex flex-col items-center justify-center rounded-lg border border-white/15 bg-white/5 px-2 py-2 text-center transition-colors hover:border-amber-400/70 hover:bg-amber-500/15 active:scale-95"
+                      >
+                        <span className="text-xs font-extrabold text-white leading-tight">{WEAPONS[wId].name}</span>
+                        <span className="text-[10px] text-slate-400 leading-tight mt-0.5 truncate max-w-full">
+                          {WEAPONS[wId].category}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>

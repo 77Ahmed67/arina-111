@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { WeaponId } from '../shared/types';
+import { WEAPONS, type WeaponId } from '../shared/types';
 
 interface WeaponViewProps {
   weaponId: WeaponId;
@@ -20,12 +20,15 @@ export function WeaponView({ weaponId, recoilKey, muzzleKey, isReloading, ads }:
   const [showFlash, setShowFlash] = useState(false);
   const [flashRot, setFlashRot] = useState(0);
 
+  const isHeavyBlast = weaponId === 'awm' || weaponId === 'm24' || weaponId === 'kar98k' || weaponId === 's12k';
+  const isSniper = WEAPONS[weaponId].isSniper;
+
   // Trigger jagged muzzle flash, gunsmoke, and flying brass shell on every shot
   useEffect(() => {
     if (muzzleKey <= 0) return;
     setFlashRot(Math.floor(Math.random() * 360));
     setShowFlash(true);
-    const flashTimer = window.setTimeout(() => setShowFlash(false), weaponId === 'awm' ? 110 : 72);
+    const flashTimer = window.setTimeout(() => setShowFlash(false), isHeavyBlast ? 115 : 68);
 
     const newShell: EjectedShell = {
       id: muzzleKey,
@@ -41,9 +44,9 @@ export function WeaponView({ weaponId, recoilKey, muzzleKey, isReloading, ads }:
       window.clearTimeout(flashTimer);
       window.clearTimeout(shellTimer);
     };
-  }, [muzzleKey, weaponId]);
+  }, [muzzleKey, isHeavyBlast]);
 
-  if (ads && weaponId === 'awm') {
+  if (ads && isSniper) {
     return null;
   }
 
@@ -66,7 +69,7 @@ export function WeaponView({ weaponId, recoilKey, muzzleKey, isReloading, ads }:
             className="pointer-events-none absolute left-[5%] top-[24%] z-30 -translate-x-1/2 -translate-y-1/2"
             style={{ transform: `translate(-50%, -50%) rotate(${flashRot}deg)` }}
           >
-            <svg viewBox="0 0 180 180" className={weaponId === 'awm' ? 'h-40 w-40' : 'h-28 w-28'}>
+            <svg viewBox="0 0 180 180" className={isHeavyBlast ? 'h-40 w-40' : 'h-28 w-28'}>
               <defs>
                 <radialGradient id="flashGlow" cx="50%" cy="50%" r="50%">
                   <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
@@ -377,6 +380,183 @@ export function WeaponView({ weaponId, recoilKey, muzzleKey, isReloading, ads }:
             <circle cx="322" cy="90" r="6" fill="#94a3b8" stroke="#1e293b" strokeWidth="1.5" />
           </svg>
         )}
+        {/* === GROZA: Compact Olive Bullpup 7.62mm Drop Rifle === */}
+        {weaponId === 'groza' && (
+          <svg viewBox="0 0 440 220" className="w-full h-auto drop-shadow-[0_22px_28px_rgba(0,0,0,0.8)]">
+            <rect x="42" y="64" width="38" height="14" rx="2" fill="#181e26" stroke="#334155" strokeWidth="1.2" />
+            <rect x="78" y="66" width="52" height="10" fill="#1f2937" />
+            <path d="M126 52 L392 52 L398 102 L126 102 Z" fill="#2b3328" stroke="#0d110c" strokeWidth="2" />
+            <path d="M130 55 L388 55" stroke="#849876" strokeWidth="1.2" opacity="0.45" />
+            {/* Carry handle / optic rail */}
+            <path d="M150 52 L166 28 L314 28 L328 52 Z" fill="none" stroke="#1b221a" strokeWidth="12" strokeLinejoin="round" />
+            <circle cx="240" cy="28" r="2.2" fill="#ef4444" />
+            {/* Forward bullpup pistol grip */}
+            <path d="M156 100 L186 100 L204 166 L170 172 Z" fill="#1e242b" stroke="#090c10" strokeWidth="1.8" />
+            {/* Rear curved 7.62 mag */}
+            <path d="M294 100 L330 100 C320 140 306 168 278 192 L248 176 C274 154 286 130 294 100 Z" fill="#5c2d11" stroke="#1f0f05" strokeWidth="1.8" />
+            <rect x="386" y="54" width="16" height="52" rx="3" fill="#11161d" />
+            <rect x="218" y="65" width="44" height="11" rx="2" fill={showFlash ? '#fde047' : '#11161d'} />
+          </svg>
+        )}
+
+        {/* === AUG: Sleek OD-Green Bullpup 5.56mm === */}
+        {weaponId === 'aug' && (
+          <svg viewBox="0 0 460 220" className="w-full h-auto drop-shadow-[0_22px_28px_rgba(0,0,0,0.78)]">
+            <rect x="18" y="66" width="28" height="12" rx="2" fill="#151b22" />
+            <rect x="44" y="68" width="96" height="9" fill="#2c3540" />
+            {/* Fold-down grip */}
+            <path d="M122 86 L142 86 L148 142 L128 144 Z" fill="#1d242d" stroke="#090c10" strokeWidth="1.5" />
+            {/* Bullpup polymer body */}
+            <path d="M116 54 L416 56 L422 118 L342 104 L288 102 L262 100 L182 100 L116 90 Z" fill="#545e40" stroke="#1b2014" strokeWidth="2" />
+            <path d="M122 57 L408 59" stroke="#9fb07c" strokeWidth="1.2" opacity="0.5" />
+            {/* Integrated optic housing */}
+            <rect x="176" y="28" width="112" height="22" rx="6" fill="#262e36" stroke="#0c1015" strokeWidth="1.6" />
+            <circle cx="232" cy="39" r="2.2" fill="#38bdf8" />
+            {/* Trigger grip */}
+            <path d="M174 96 L204 96 L224 166 L192 172 Z" fill="#464f35" stroke="#1b2014" strokeWidth="1.8" />
+            {/* Translucent waffle mag at rear */}
+            <path d="M312 96 L344 96 L328 178 L296 174 Z" fill="#262b30" stroke="#0c1015" strokeWidth="1.8" />
+            <path d="M310 116 L338 118 M306 138 L334 140 M302 158 L330 160" stroke="#64748b" strokeWidth="1.2" opacity="0.6" />
+            <rect x="412" y="58" width="14" height="60" rx="2" fill="#12161c" />
+            <rect x="290" y="66" width="38" height="10" rx="2" fill={showFlash ? '#fbbf24' : '#12161c'} />
+          </svg>
+        )}
+
+        {/* === Vector: Compact Kriss Super-V SMG === */}
+        {weaponId === 'vector' && (
+          <svg viewBox="0 0 430 220" className="w-full h-auto drop-shadow-[0_22px_28px_rgba(0,0,0,0.78)]">
+            <rect x="46" y="62" width="54" height="18" rx="3" fill="#161d24" stroke="#334155" strokeWidth="1.4" />
+            {/* Blocky Kriss recoil shroud */}
+            <path d="M98 48 L298 48 L298 92 L182 92 L162 158 L112 158 L98 94 Z" fill="#272e36" stroke="#090c10" strokeWidth="2" />
+            <path d="M104 52 L292 52" stroke="#94a3b8" strokeWidth="1.2" opacity="0.45" />
+            <path d="M122 44h156" stroke="#181e26" strokeWidth="4" strokeDasharray="6 4" />
+            {/* Extended angled 9mm mag */}
+            <path d="M168 92 L194 92 L166 196 L140 190 Z" fill="#11161c" stroke="#090c10" strokeWidth="1.6" />
+            {/* Red dot */}
+            <rect x="192" y="26" width="42" height="18" rx="3" fill="#151b22" stroke="#475569" strokeWidth="1.4" />
+            <circle cx="213" cy="35" r="2" fill="#22c55e" />
+            {/* Pistol grip */}
+            <path d="M254 90 L282 90 L300 164 L268 170 Z" fill="#1a2027" stroke="#090c10" strokeWidth="1.8" />
+            {/* Folding tube stock */}
+            <path d="M298 58 L404 58 L404 106 L382 106 L382 70 L298 70 Z" fill="#1f262f" stroke="#090c10" strokeWidth="1.6" />
+            <rect x="196" y="60" width="38" height="11" rx="2" fill={showFlash ? '#fde047' : '#0b0e12'} />
+          </svg>
+        )}
+
+        {/* === DP-28: Iconic LMG with Flat Top Pan Disc Magazine === */}
+        {weaponId === 'dp28' && (
+          <svg viewBox="0 0 500 220" className="w-full h-auto drop-shadow-[0_22px_28px_rgba(0,0,0,0.82)]">
+            <rect x="8" y="64" width="24" height="13" rx="2" fill="#151b22" />
+            {/* Long perforated barrel shroud */}
+            <rect x="30" y="62" width="166" height="18" rx="4" fill="#2b3138" stroke="#0b0e12" strokeWidth="1.6" />
+            {[46, 68, 90, 112, 134, 156, 176].map((vx) => (
+              <circle key={vx} cx={vx} cy="71" r="3.2" fill="#0d1116" />
+            ))}
+            {/* Bipod folded under barrel */}
+            <path d="M54 80 L146 98 L142 104 L52 86 Z" fill="#161b22" />
+            {/* Receiver */}
+            <rect x="194" y="56" width="168" height="34" rx="4" fill="#232930" stroke="#0a0d11" strokeWidth="2" />
+            {/* Signature Flat Top Pan Magazine (47-round disc) */}
+            <ellipse cx="268" cy="48" rx="68" ry="12" fill="#3a424d" stroke="#0d1116" strokeWidth="2" />
+            <ellipse cx="268" cy="46" rx="54" ry="8" fill="#1f252c" opacity="0.65" />
+            <circle cx="268" cy="46" r="10" fill="#64748b" stroke="#0d1116" strokeWidth="1.5" />
+            {/* Walnut grip & heavy stock */}
+            <path d="M360 62 L486 78 L486 138 L360 90 Z" fill="#7c431c" stroke="#291407" strokeWidth="2" />
+            <path d="M312 88 L342 88 L364 156 L332 162 Z" fill="#7c431c" stroke="#291407" strokeWidth="1.8" />
+            <rect x="278" y="66" width="44" height="10" rx="2" fill={showFlash ? '#fbbf24' : '#0b0e12'} />
+          </svg>
+        )}
+
+        {/* === S12K: Heavy Semi-Auto Tactical Shotgun === */}
+        {weaponId === 's12k' && (
+          <svg viewBox="0 0 470 220" className="w-full h-auto drop-shadow-[0_22px_28px_rgba(0,0,0,0.82)]">
+            <rect x="10" y="58" width="28" height="22" rx="3" fill="#13181f" stroke="#334155" strokeWidth="1.4" />
+            {/* Thick 12-gauge barrel */}
+            <rect x="36" y="61" width="96" height="16" fill="#232a33" stroke="#090c10" strokeWidth="1.4" />
+            {/* Boxed handguard */}
+            <rect x="128" y="54" width="94" height="32" rx="4" fill="#1d232b" stroke="#090c10" strokeWidth="1.8" />
+            {/* Heavy AK-style shotgun receiver */}
+            <rect x="220" y="50" width="136" height="44" rx="4" fill="#2d343d" stroke="#090c10" strokeWidth="2" />
+            <rect x="256" y="62" width="54" height="13" rx="2" fill={showFlash ? '#fde047' : '#0c1015'} />
+            {/* Thick vertical 8-round 12G Box Mag */}
+            <path d="M236 94 L274 94 L264 182 L226 178 Z" fill="#1a2027" stroke="#090c10" strokeWidth="2" />
+            <path d="M236 116 L270 118 M232 142 L266 144 M228 166 L262 168" stroke="#dc2626" strokeWidth="2" opacity="0.6" />
+            {/* Grip & heavy tactical stock */}
+            <path d="M318 94 L348 94 L368 164 L334 168 Z" fill="#181e26" stroke="#090c10" strokeWidth="1.8" />
+            <path d="M356 54 L458 66 L458 128 L356 92 Z" fill="#1c222a" stroke="#090c10" strokeWidth="2" />
+          </svg>
+        )}
+
+        {/* === Kar98k: Classic Walnut Bolt-Action Sniper Rifle (4x Scope) === */}
+        {weaponId === 'kar98k' && (
+          <svg viewBox="0 0 500 220" className="w-full h-auto drop-shadow-[0_24px_30px_rgba(0,0,0,0.82)]">
+            <rect x="10" y="67" width="142" height="8" fill="#1f2937" />
+            <path d="M28 67 L32 52 L38 52 L38 67 Z" fill="#11161d" />
+            {/* Full-length classic oiled walnut stock */}
+            <path d="M126 64 L350 64 L484 78 L484 128 L442 120 L360 96 L332 138 L302 134 L312 96 L126 84 Z" fill="#8d4c20" stroke="#2c1507" strokeWidth="2" />
+            <path d="M132 72 L344 72 M368 82 Q420 96 476 108" fill="none" stroke="#47230b" strokeWidth="1.4" opacity="0.55" />
+            {/* Metal barrel bands */}
+            <rect x="148" y="62" width="10" height="24" fill="#374151" />
+            <rect x="208" y="62" width="10" height="26" fill="#374151" />
+            {/* 4x Scope */}
+            <rect x="220" y="26" width="124" height="20" rx="5" fill="#1e2530" stroke="#090c10" strokeWidth="1.6" />
+            <rect x="206" y="21" width="18" height="30" rx="3" fill="#11161d" />
+            <ellipse cx="206" cy="36" rx="2.5" ry="12" fill="#38bdf8" opacity="0.55" />
+            <rect x="242" y="45" width="10" height="18" fill="#0d1116" />
+            <rect x="304" y="45" width="10" height="18" fill="#0d1116" />
+            {/* Steel receiver & curved bolt handle */}
+            <rect x="248" y="60" width="90" height="14" rx="2" fill="#374151" />
+            <path d="M306 66 L326 86" stroke="#cbd5e1" strokeWidth="4.5" strokeLinecap="round" />
+            <circle cx="328" cy="88" r="5.5" fill="#94a3b8" />
+            <rect x="478" y="78" width="10" height="51" rx="2" fill="#11151b" />
+          </svg>
+        )}
+
+        {/* === M24: Matte Carbon-Black Bolt-Action Precision Sniper (6x Scope) === */}
+        {weaponId === 'm24' && (
+          <svg viewBox="0 0 500 220" className="w-full h-auto drop-shadow-[0_24px_30px_rgba(0,0,0,0.84)]">
+            <rect x="6" y="62" width="32" height="16" rx="2" fill="#12171e" stroke="#475569" strokeWidth="1.2" />
+            <rect x="36" y="65" width="154" height="10" fill="#2c3540" />
+            {/* Tactical black chassis */}
+            <path d="M126 66 L354 64 L482 74 L484 126 L444 122 L364 98 L336 146 L304 146 L312 98 L126 90 Z" fill="#1e242b" stroke="#080b0e" strokeWidth="2" />
+            <path d="M132 69 L348 67" stroke="#64748b" strokeWidth="1.2" opacity="0.5" />
+            {/* Adjustable cheek riser */}
+            <rect x="404" y="56" width="46" height="13" rx="3" fill="#2d3640" stroke="#090c10" strokeWidth="1.4" />
+            {/* 6x Optic */}
+            <rect x="196" y="20" width="144" height="24" rx="6" fill="#222a33" stroke="#090c10" strokeWidth="1.6" />
+            <rect x="176" y="15" width="24" height="34" rx="4" fill="#12171e" stroke="#475569" strokeWidth="1.2" />
+            <ellipse cx="176" cy="32" rx="2.8" ry="14" fill="#fbbf24" opacity="0.5" />
+            <rect x="256" y="9" width="16" height="12" rx="2" fill="#334155" />
+            <rect x="224" y="43" width="11" height="20" fill="#0e1217" />
+            <rect x="298" y="43" width="11" height="20" fill="#0e1217" />
+            {/* Magazine & bolt */}
+            <rect x="248" y="90" width="32" height="26" rx="2" fill="#141920" stroke="#090c10" strokeWidth="1.4" />
+            <path d="M300 66 L322 86" stroke="#e2e8f0" strokeWidth="4.5" strokeLinecap="round" />
+            <circle cx="324" cy="88" r="5.5" fill="#94a3b8" />
+            <rect x="476" y="74" width="12" height="53" rx="2" fill="#0f1318" />
+          </svg>
+        )}
+
+        {/* === P92: Compact Brushed-Steel 9mm Tactical Pistol === */}
+        {weaponId === 'p92' && (
+          <svg viewBox="0 0 380 220" className="w-full h-auto drop-shadow-[0_20px_24px_rgba(0,0,0,0.78)]">
+            <rect x="86" y="68" width="184" height="34" rx="5" fill="#333c48" stroke="#090c10" strokeWidth="2" />
+            <path d="M94 72 L262 72" stroke="#94a3b8" strokeWidth="1.4" opacity="0.55" />
+            {/* Slide serrations */}
+            {[228, 238, 248, 258].map((sx) => (
+              <line key={sx} x1={sx} y1="71" x2={sx} y2="99" stroke="#151b22" strokeWidth="3" />
+            ))}
+            <rect x="148" y="74" width="42" height="10" rx="1.5" fill={showFlash ? '#fde047' : '#0f1318'} />
+            {/* Lower frame */}
+            <path d="M98 102 L262 102 L254 118 L178 118 L172 134 L144 134 L144 118 L98 118 Z" fill="#1e242c" stroke="#090c10" strokeWidth="1.8" />
+            {/* Ergonomic grip */}
+            <path d="M214 116 L256 116 L278 196 L232 200 Z" fill="#191e24" stroke="#090c10" strokeWidth="2" />
+            <path d="M226 132 L242 186 M240 130 L256 184" stroke="#374151" strokeWidth="2" strokeDasharray="3 4" />
+            {/* Trigger guard & trigger */}
+            <path d="M168 116 Q170 144 202 144 L214 144 L214 116" fill="none" stroke="#1d242d" strokeWidth="4" />
+            <path d="M196 118 Q190 132 198 139" fill="none" stroke="#cbd5e1" strokeWidth="2.5" />
+          </svg>
+        )}
       </div>
     </div>
   );
@@ -385,7 +565,8 @@ export function WeaponView({ weaponId, recoilKey, muzzleKey, isReloading, ads }:
 export function ScopeOverlay({ weaponId, ads }: { weaponId: WeaponId; ads: boolean }) {
   if (!ads) return null;
 
-  if (weaponId === 'awm') {
+  if (WEAPONS[weaponId].isSniper) {
+    const scopeText = WEAPONS[weaponId].scopeLabel || '8x';
     return (
       <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center overflow-hidden">
         <div
@@ -422,7 +603,7 @@ export function ScopeOverlay({ weaponId, ads }: { weaponId: WeaponId; ads: boole
             />
           ))}
           <span className="font-mono-num absolute bottom-5 left-1/2 -translate-x-1/2 text-xs font-bold tracking-widest text-amber-300/90">
-            8x
+            {scopeText}
           </span>
         </div>
       </div>

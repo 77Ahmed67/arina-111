@@ -181,6 +181,7 @@ export function RealArBattleView({
 
     if ((me.ammo[me.weaponId] ?? 0) <= 0) {
       soundEngine.playEmptyClick();
+      window.setTimeout(() => soundEngine.playReload(me.weaponId), 110);
       onReload();
       lastLocalFireRef.current = now + 260;
       return;
@@ -189,7 +190,7 @@ export function RealArBattleView({
     lastLocalFireRef.current = now;
     soundEngine.unlock();
     soundEngine.playGunshot(me.weaponId, 1);
-    vibrate(me.weaponId === 'awm' ? 90 : 25);
+    vibrate(weapon.isSniper || me.weaponId === 's12k' ? 90 : 25);
     setRecoilKey((k) => k + 1);
     setMuzzleKey((k) => k + 1);
 
@@ -478,7 +479,7 @@ export function RealArBattleView({
 
             <button
               onClick={() => {
-                soundEngine.playReload();
+                soundEngine.playReload(me.weaponId);
                 onReload();
               }}
               className="flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-[#0c1015]/78 text-white backdrop-blur-md transition-all active:scale-95"
@@ -527,16 +528,19 @@ export function RealArBattleView({
           </div>
         </div>
 
-        {/* Bottom End (Left in RTL): Clean 100 HP Bar + Weapons */}
-        <div className="pointer-events-auto flex flex-col items-start gap-2">
-          <div className="flex flex-wrap items-center gap-1">
+        {/* Bottom End (Left in RTL): Clean 100 HP Bar + Scrollable 12-Weapon Bar */}
+        <div className="pointer-events-auto flex flex-col items-start gap-2 max-w-[58vw] sm:max-w-[66vw]">
+          <div className="flex w-full items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
             {WEAPON_ORDER.map((wId) => {
               const selected = me.weaponId === wId;
               return (
                 <button
                   key={wId}
-                  onClick={() => onSelectWeapon(wId)}
-                  className={`min-h-[34px] rounded-lg px-2.5 text-[11px] font-bold transition-colors ${
+                  onClick={() => {
+                    if (me.weaponId !== wId) soundEngine.playWeaponSwitch(wId);
+                    onSelectWeapon(wId);
+                  }}
+                  className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition-colors ${
                     selected
                       ? 'bg-amber-500 text-slate-950'
                       : 'border border-white/15 bg-[#0c1015]/80 text-slate-200 backdrop-blur-md'

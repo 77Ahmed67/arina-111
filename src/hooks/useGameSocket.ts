@@ -25,6 +25,46 @@ function getOrCreateSessionId(): string {
   }
 }
 
+async function safeReadJson<T>(res: Response): Promise<{ ok: boolean; status: number; data: T | null; isJson: boolean }> {
+  const text = await res.text();
+  if (!text) {
+    return { ok: res.ok, status: res.status, data: null, isJson: false };
+  }
+  try {
+    return { ok: res.ok, status: res.status, data: JSON.parse(text) as T, isJson: true };
+  } catch {
+    return { ok: res.ok, status: res.status, data: null, isJson: false };
+  }
+}
+
+async function fetchWithRetry(url: string, init?: RequestInit, retries = 1): Promise<Response> {
+  let lastErr: unknown;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await fetch(url, { credentials: 'same-origin', ...init });
+    } catch (err) {
+      lastErr = err;
+      if (i < retries) {
+        await new Promise((r) => window.setTimeout(r, 350));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+function formatServerStatusError(status: number, isJson: boolean, fallback: string): string {
+  if (!isJson && (status === 404 || status === 405)) {
+    return 'الرابط ده مش متوصل بسيرفر الغرف (404) — تأكد إنك نشرت التطبيق أو افتح الرابط المباشر أو جرّب وضع بدون سيرفر';
+  }
+  if (status === 401 || status === 403) {
+    return 'الرابط يحتاج تسجيل دخول أو صلاحية فتح (جرب فتح رابط المشاركة العام)';
+  }
+  if (status >= 500) {
+    return `السيرفر بيسخّن أو عليه ضغط (${status}) — جرّب كمان ثانية`;
+  }
+  return fallback;
+}
+
 export interface GameSocketState {
   connected: boolean;
   roomId: string | null;
@@ -201,15 +241,16 @@ export function useGameSocket(): GameSocketState {
       const rid = roomIdRef.current;
       const pid = playerIdRef.current;
       if (!rid || !pid) return;
-      void fetch(`/api/rooms/${encodeURIComponent(rid)}/action`, {
+      void fetchWithRetry(`/api/rooms/${encodeURIComponent(rid)}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playerId: pid, sessionId: sessionIdRef.current, action: msg }),
       })
         .then(async (res) => {
-          const data = (await res.json()) as { snapshot?: RoomSnapshot; events?: ServerMessage[]; error?: string };
-          if (!res.ok && data.error) {
-            setError(data.error);
+          const parsed = await safeReadJson<{ snapshot?: RoomSnapshot; events?: ServerMessage[]; error?: string }>(res);
+          const data = parsed.data ?? {};
+          if (!parsed.ok) {
+            setError(data.error || formatServerStatusError(parsed.status, parsed.isJson, 'تعذر تنفيذ الأمر داخل الغرفة'));
             return;
           }
           if (data.snapshot) setSnapshot(data.snapshot);
@@ -232,15 +273,16 @@ export function useGameSocket(): GameSocketState {
         ws.send(JSON.stringify({ type: 'room:create', name, mode, detectionMode, team, sessionId: sessionIdRef.current }));
         return;
       }
-      void fetch('/api/rooms', {
+      void fetchWithRetry('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, mode, detectionMode, team, sessionId: sessionIdRef.current }),
       })
         .then(async (res) => {
-          const data = (await res.json()) as { roomId?: string; playerId?: string; snapshot?: RoomSnapshot; error?: string };
-          if (!res.ok || !data.roomId || !data.playerId || !data.snapshot) {
-            setError(data.error || 'تعذر إنشاء الغرفة — جرّب مرة أخرى');
+          const parsed = await safeReadJson<{ roomId?: string; playerId?: string; snapshot?: RoomSnapshot; error?: string }>(res);
+          const data = parsed.data ?? {};
+          if (!parsed.ok || !data.roomId || !data.playerId || !data.snapshot) {
+            setError(data.error || formatServerStatusError(parsed.status, parsed.isJson, 'تعذر إنشاء الغرفة — جرّب مرة أخرى'));
             return;
           }
           setWsJoined(false);
@@ -249,7 +291,7 @@ export function useGameSocket(): GameSocketState {
           setSnapshot(data.snapshot);
         })
         .catch(() => {
-          setError('تعذر الاتصال — تأكد من فتح رابط المشاركة أو جرّب وضع بدون سيرفر');
+          setError('تعذر الاتصال بالسيرفر — تأكد من الإنترنت أو جرّب وضع بدون سيرفر');
         });
     },
     [],
@@ -265,15 +307,16 @@ export function useGameSocket(): GameSocketState {
       ws.send(JSON.stringify({ type: 'room:join', roomId: cleanCode, name, team, sessionId: sessionIdRef.current }));
       return;
     }
-    void fetch(`/api/rooms/${encodeURIComponent(cleanCode)}/join`, {
+    void fetchWithRetry(`/api/rooms/${encodeURIComponent(cleanCode)}/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, team, sessionId: sessionIdRef.current }),
     })
       .then(async (res) => {
-        const data = (await res.json()) as { roomId?: string; playerId?: string; snapshot?: RoomSnapshot; error?: string };
-        if (!res.ok || !data.roomId || !data.playerId || !data.snapshot) {
-          setError(data.error || 'رمز الغرفة غير صحيح');
+        const parsed = await safeReadJson<{ roomId?: string; playerId?: string; snapshot?: RoomSnapshot; error?: string }>(res);
+        const data = parsed.data ?? {};
+        if (!parsed.ok || !data.roomId || !data.playerId || !data.snapshot) {
+          setError(data.error || formatServerStatusError(parsed.status, parsed.isJson, 'رمز الغرفة غير صحيح'));
           return;
         }
         setWsJoined(false);

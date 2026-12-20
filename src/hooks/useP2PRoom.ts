@@ -28,21 +28,29 @@ const RTC_CONFIG: RTCConfiguration = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
 
-function waitForIceComplete(pc: RTCPeerConnection, timeoutMs = 1500): Promise<void> {
+function waitForIceComplete(pc: RTCPeerConnection, timeoutMs = 3000): Promise<void> {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
       pc.removeEventListener('icegatheringstatechange', onChange);
+      pc.removeEventListener('icecandidate', onCand);
       resolve();
-    }, timeoutMs);
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
     const onChange = () => {
-      if (pc.iceGatheringState === 'complete') {
-        window.clearTimeout(timer);
-        pc.removeEventListener('icegatheringstatechange', onChange);
-        resolve();
+      if (pc.iceGatheringState === 'complete') finish();
+    };
+    const onCand = (ev: RTCPeerConnectionIceEvent) => {
+      if (!ev.candidate) {
+        finish();
       }
     };
     pc.addEventListener('icegatheringstatechange', onChange);
+    pc.addEventListener('icecandidate', onCand);
   });
 }
 
@@ -306,7 +314,7 @@ export function useP2PRoom(): P2PRoomState {
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      await waitForIceComplete(pc, 1500);
+      await waitForIceComplete(pc, 3000);
       if (!pc.localDescription) return null;
       const code = await encodeSignalCode(pc.localDescription);
       setPendingOfferCode(code);
@@ -386,7 +394,7 @@ export function useP2PRoom(): P2PRoomState {
         await pc.setRemoteDescription(desc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        await waitForIceComplete(pc, 1500);
+        await waitForIceComplete(pc, 3000);
         if (!pc.localDescription) return null;
         const code = await encodeSignalCode(pc.localDescription);
         setPendingAnswerCode(code);

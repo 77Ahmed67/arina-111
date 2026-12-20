@@ -59,10 +59,14 @@ export function useGameSocket(): GameSocketState {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const sessionIdRef = useRef<string>(getOrCreateSessionId());
-  const pendingRef = useRef<ClientMessage[]>([]);
   const mountedRef = useRef(true);
+  const roomIdRef = useRef<string | null>(null);
+  const playerIdRef = useRef<string | null>(null);
+  const playerNameRef = useRef<string>('مقاتل');
+  const wsJoinedRef = useRef<boolean>(false);
 
   const [connected, setConnected] = useState(false);
+  const [wsJoined, setWsJoined] = useState(false);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
@@ -71,94 +75,216 @@ export function useGameSocket(): GameSocketState {
   const [lastShotEvent, setLastShotEvent] = useState<ShotVisualEvent | null>(null);
   const [lastDamageEvent, setLastDamageEvent] = useState<DamageEvent | null>(null);
 
-  const sendRaw = useCallback((msg: ClientMessage) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
-    } else if (msg.type === 'room:create' || msg.type === 'room:join') {
-      pendingRef.current.push(msg);
+  roomIdRef.current = roomId;
+  playerIdRef.current = playerId;
+  wsJoinedRef.current = wsJoined;
+
+  const handleServerMessage = useCallback((msg: ServerMessage) => {
+    switch (msg.type) {
+      case 'room:joined':
+        setRoomId(msg.roomId);
+        setPlayerId(msg.playerId);
+        setSnapshot(msg.snapshot);
+        setWsJoined(true);
+        setError(null);
+        break;
+      case 'room:state':
+        setSnapshot(msg.snapshot);
+        break;
+      case 'room:error':
+        setError(msg.message);
+        break;
+      case 'shot:event':
+        setLastShotEvent(msg.event);
+        break;
+      case 'damage:received':
+        setLastDamageEvent(msg.event);
+        break;
+      case 'pong':
+        setPingMs(Math.max(1, Date.now() - msg.ts));
+        break;
     }
   }, []);
 
-  const connect = useCallback(() => {
+  const connectWs = useCallback(() => {
     if (!mountedRef.current) return;
     if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
       return;
     }
+    try {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      wsRef.current = ws;
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
-    wsRef.current = ws;
+      ws.onopen = () => {
+        if (!mountedRef.current) return;
+        setConnected(true);
+        setWsJoined(false);
+        ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+        if (roomIdRef.current) {
+          ws.send(
+            JSON.stringify({
+              type: 'room:join',
+              roomId: roomIdRef.current,
+              name: playerNameRef.current,
+              sessionId: sessionIdRef.current,
+            }),
+          );
+        }
+      };
 
-    ws.onopen = () => {
-      if (!mountedRef.current) return;
-      setConnected(true);
-      setError(null);
-      while (pendingRef.current.length > 0) {
-        const queued = pendingRef.current.shift();
-        if (queued) ws.send(JSON.stringify(queued));
-      }
-      ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
-    };
+      ws.onmessage = (event) => {
+        try {
+          handleServerMessage(JSON.parse(String(event.data)) as ServerMessage);
+        } catch {
+          // Ignore malformed message
+        }
+      };
 
-    ws.onmessage = (event) => {
-      let msg: ServerMessage;
-      try {
-        msg = JSON.parse(String(event.data)) as ServerMessage;
-      } catch {
-        return;
-      }
-      switch (msg.type) {
-        case 'room:joined':
-          setRoomId(msg.roomId);
-          setPlayerId(msg.playerId);
-          setSnapshot(msg.snapshot);
-          setError(null);
-          break;
-        case 'room:state':
-          setSnapshot(msg.snapshot);
-          break;
-        case 'room:error':
-          setError(msg.message);
-          break;
-        case 'shot:event':
-          setLastShotEvent(msg.event);
-          break;
-        case 'damage:received':
-          setLastDamageEvent(msg.event);
-          break;
-        case 'pong':
-          setPingMs(Math.max(1, Date.now() - msg.ts));
-          break;
-      }
-    };
+      ws.onclose = () => {
+        if (!mountedRef.current) return;
+        setConnected(false);
+        setWsJoined(false);
+        wsRef.current = null;
+        if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = window.setTimeout(connectWs, 2500);
+      };
 
-    ws.onclose = () => {
-      if (!mountedRef.current) return;
+      ws.onerror = () => ws.close();
+    } catch {
       setConnected(false);
-      wsRef.current = null;
-      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = window.setTimeout(connect, 1800);
-    };
-
-    ws.onerror = () => {
-      ws.close();
-    };
-  }, []);
+    }
+  }, [handleServerMessage]);
 
   useEffect(() => {
     mountedRef.current = true;
-    connect();
-    const pingTimer = window.setInterval(() => {
-      sendRaw({ type: 'ping', ts: Date.now() });
-    }, 6000);
+    connectWs();
     return () => {
       mountedRef.current = false;
-      window.clearInterval(pingTimer);
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       wsRef.current?.close();
     };
-  }, [connect, sendRaw]);
+  }, [connectWs]);
+
+  // Automatic HTTP polling fallback whenever inside a room & WebSocket is not attached to the room!
+  useEffect(() => {
+    if (!roomId || !playerId || (connected && wsJoined)) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/state?playerId=${encodeURIComponent(playerId)}`);
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { snapshot?: RoomSnapshot; events?: ServerMessage[] };
+        if (data.snapshot) setSnapshot(data.snapshot);
+        if (Array.isArray(data.events)) {
+          data.events.forEach(handleServerMessage);
+        }
+      } catch {
+        // Retry next tick
+      }
+    };
+    void poll();
+    const id = window.setInterval(() => void poll(), 450);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [roomId, playerId, connected, wsJoined, handleServerMessage]);
+
+  const sendAction = useCallback(
+    (msg: ClientMessage) => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN && wsJoinedRef.current) {
+        ws.send(JSON.stringify(msg));
+        return;
+      }
+      const rid = roomIdRef.current;
+      const pid = playerIdRef.current;
+      if (!rid || !pid) return;
+      void fetch(`/api/rooms/${encodeURIComponent(rid)}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId: pid, sessionId: sessionIdRef.current, action: msg }),
+      })
+        .then(async (res) => {
+          const data = (await res.json()) as { snapshot?: RoomSnapshot; events?: ServerMessage[]; error?: string };
+          if (!res.ok && data.error) {
+            setError(data.error);
+            return;
+          }
+          if (data.snapshot) setSnapshot(data.snapshot);
+          if (Array.isArray(data.events)) data.events.forEach(handleServerMessage);
+        })
+        .catch(() => {
+          setError('تعذر الاتصال بالغرفة — تأكد من الإنترنت أو الهوت سبوت');
+        });
+    },
+    [handleServerMessage],
+  );
+
+  // Instant HTTP Create Room — NEVER blocked by WebSocket state!
+  const createRoom = useCallback(
+    (name: string, mode: GameMode, detectionMode: DetectionMode, team?: TeamId) => {
+      setError(null);
+      playerNameRef.current = name;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'room:create', name, mode, detectionMode, team, sessionId: sessionIdRef.current }));
+        return;
+      }
+      void fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, mode, detectionMode, team, sessionId: sessionIdRef.current }),
+      })
+        .then(async (res) => {
+          const data = (await res.json()) as { roomId?: string; playerId?: string; snapshot?: RoomSnapshot; error?: string };
+          if (!res.ok || !data.roomId || !data.playerId || !data.snapshot) {
+            setError(data.error || 'تعذر إنشاء الغرفة — جرّب مرة أخرى');
+            return;
+          }
+          setWsJoined(false);
+          setRoomId(data.roomId);
+          setPlayerId(data.playerId);
+          setSnapshot(data.snapshot);
+        })
+        .catch(() => {
+          setError('تعذر الاتصال — تأكد من فتح رابط المشاركة أو جرّب وضع بدون سيرفر');
+        });
+    },
+    [],
+  );
+
+  // Instant HTTP Join Room — NEVER blocked by WebSocket state!
+  const joinRoom = useCallback((targetRoomId: string, name: string, team?: TeamId) => {
+    setError(null);
+    playerNameRef.current = name;
+    const cleanCode = targetRoomId.trim().toUpperCase();
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'room:join', roomId: cleanCode, name, team, sessionId: sessionIdRef.current }));
+      return;
+    }
+    void fetch(`/api/rooms/${encodeURIComponent(cleanCode)}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, team, sessionId: sessionIdRef.current }),
+    })
+      .then(async (res) => {
+        const data = (await res.json()) as { roomId?: string; playerId?: string; snapshot?: RoomSnapshot; error?: string };
+        if (!res.ok || !data.roomId || !data.playerId || !data.snapshot) {
+          setError(data.error || 'رمز الغرفة غير صحيح');
+          return;
+        }
+        setWsJoined(false);
+        setRoomId(data.roomId);
+        setPlayerId(data.playerId);
+        setSnapshot(data.snapshot);
+      })
+      .catch(() => {
+        setError('تعذر الانضمام — تأكد من الرمز والإنترنت');
+      });
+  }, []);
 
   return {
     connected,
@@ -170,36 +296,26 @@ export function useGameSocket(): GameSocketState {
     lastShotEvent,
     lastDamageEvent,
     clearError: useCallback(() => setError(null), []),
-    createRoom: useCallback(
-      (name: string, mode: GameMode, detectionMode: DetectionMode, team?: TeamId) => {
-        sendRaw({ type: 'room:create', name, mode, detectionMode, team, sessionId: sessionIdRef.current });
-      },
-      [sendRaw],
-    ),
-    joinRoom: useCallback(
-      (targetRoomId: string, name: string, team?: TeamId) => {
-        sendRaw({ type: 'room:join', roomId: targetRoomId, name, team, sessionId: sessionIdRef.current });
-      },
-      [sendRaw],
-    ),
+    createRoom,
+    joinRoom,
     leaveRoom: useCallback(() => {
-      sendRaw({ type: 'room:leave' });
+      sendAction({ type: 'room:leave' });
+      setWsJoined(false);
       setRoomId(null);
       setPlayerId(null);
       setSnapshot(null);
-    }, [sendRaw]),
-    setReady: useCallback((ready: boolean) => sendRaw({ type: 'room:ready', ready }), [sendRaw]),
-    switchTeam: useCallback((team: TeamId) => sendRaw({ type: 'room:team', team }), [sendRaw]),
-    setShirtColor: useCallback((shirtColor: HsvColor | null) => sendRaw({ type: 'room:shirtColor', shirtColor }), [sendRaw]),
+    }, [sendAction]),
+    setReady: useCallback((ready: boolean) => sendAction({ type: 'room:ready', ready }), [sendAction]),
+    switchTeam: useCallback((team: TeamId) => sendAction({ type: 'room:team', team }), [sendAction]),
+    setShirtColor: useCallback((shirtColor: HsvColor | null) => sendAction({ type: 'room:shirtColor', shirtColor }), [sendAction]),
     updateSettings: useCallback(
-      (settings: { mode?: GameMode; detectionMode?: DetectionMode }) =>
-        sendRaw({ type: 'room:settings', ...settings }),
-      [sendRaw],
+      (settings: { mode?: GameMode; detectionMode?: DetectionMode }) => sendAction({ type: 'room:settings', ...settings }),
+      [sendAction],
     ),
-    startMatch: useCallback(() => sendRaw({ type: 'room:start' }), [sendRaw]),
-    rematch: useCallback(() => sendRaw({ type: 'room:rematch' }), [sendRaw]),
-    selectWeapon: useCallback((weaponId: WeaponId) => sendRaw({ type: 'player:weapon', weaponId }), [sendRaw]),
-    reloadWeapon: useCallback(() => sendRaw({ type: 'player:reload' }), [sendRaw]),
-    fireShot: useCallback((payload) => sendRaw({ type: 'player:fire', ...payload }), [sendRaw]),
+    startMatch: useCallback(() => sendAction({ type: 'room:start' }), [sendAction]),
+    rematch: useCallback(() => sendAction({ type: 'room:rematch' }), [sendAction]),
+    selectWeapon: useCallback((weaponId: WeaponId) => sendAction({ type: 'player:weapon', weaponId }), [sendAction]),
+    reloadWeapon: useCallback(() => sendAction({ type: 'player:reload' }), [sendAction]),
+    fireShot: useCallback((payload) => sendAction({ type: 'player:fire', ...payload }), [sendAction]),
   };
 }

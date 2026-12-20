@@ -44,11 +44,10 @@ export function ServerlessPairingCard({
 
   useEffect(() => {
     if (!pendingOfferCode || !qrCanvasRef.current) return;
-    // Render QR only if payload fits comfortably in a phone-scannable QR version
-    if (pendingOfferCode.length <= 2400) {
+    if (pendingOfferCode.length <= 2900) {
       void QRCode.toCanvas(qrCanvasRef.current, pendingOfferCode, {
-        width: 190,
-        margin: 1,
+        width: 220,
+        margin: 2,
         errorCorrectionLevel: 'L',
         color: { dark: '#0c1015', light: '#f8fafc' },
       });
@@ -141,13 +140,21 @@ export function ServerlessPairingCard({
       ) : (
         <div className="space-y-4 rounded-xl border border-amber-400/30 bg-black/35 p-4">
           <div className="flex flex-col sm:flex-row items-center gap-4">
-            {pendingOfferCode.length <= 2400 && (
-              <div className="shrink-0 rounded-xl bg-[#f8fafc] p-2">
-                <canvas ref={qrCanvasRef} className="block h-[160px] w-[160px]" />
+            {pendingOfferCode.length <= 2900 && (
+              <div className="shrink-0 rounded-xl bg-[#f8fafc] p-2 shadow-lg">
+                <canvas ref={qrCanvasRef} className="block h-[200px] w-[200px]" />
               </div>
             )}
-            <div className="flex-1 space-y-2 text-xs text-slate-200">
-              <p className="font-bold text-amber-300">خطوة 1: خلّي صاحبك يمسح كود QR أو يلصق هذا الكود</p>
+            <div className="flex-1 space-y-2 text-xs text-slate-200 w-full">
+              <p className="font-bold text-amber-300">خطوة 1: خلّي صاحبك يمسح كود QR أو ينسخ هذا الكود</p>
+              <input
+                type="text"
+                readOnly
+                dir="ltr"
+                value={pendingOfferCode}
+                onFocus={(e) => e.currentTarget.select()}
+                className="w-full min-h-[38px] rounded-lg border border-white/15 bg-black/50 px-2.5 text-[11px] font-mono-num text-slate-300 focus:border-amber-400 focus:outline-none"
+              />
               <div className="flex gap-2">
                 <button
                   onClick={() => void handleCopy()}

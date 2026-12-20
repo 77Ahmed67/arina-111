@@ -437,7 +437,8 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 }
 
 function base64UrlToBytes(str: string): Uint8Array {
-  const clean = str.trim().replace(/-/g, '+').replace(/_/g, '/');
+  // Strip ALL whitespace/newlines inserted by chat apps or copy/paste
+  const clean = str.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
   const pad = clean.length % 4 === 0 ? '' : '='.repeat(4 - (clean.length % 4));
   const binary = atob(clean + pad);
   const out = new Uint8Array(binary.length);
@@ -445,43 +446,134 @@ function base64UrlToBytes(str: string): Uint8Array {
   return out;
 }
 
+interface CompactSdpPayload {
+  t: 'o' | 'a';
+  u: string;
+  p: string;
+  f: string;
+  m: string;
+  x: string;
+  c: string[];
+}
+
+function packDataChannelSdp(desc: RTCSessionDescriptionInit): CompactSdpPayload | null {
+  const sdp = desc.sdp || '';
+  const uMatch = sdp.match(/a=ice-ufrag:(\S+)/);
+  const pMatch = sdp.match(/a=ice-pwd:(\S+)/);
+  const fMatch = sdp.match(/a=fingerprint:sha-256\s+([0-9A-Fa-f:]+)/);
+  if (!uMatch || !pMatch || !fMatch) return null;
+
+  const mMatch = sdp.match(/a=mid:(\S+)/);
+  const xMatch = sdp.match(/a=setup:(\S+)/);
+  const fpHex = fMatch[1].replace(/:/g, '').toLowerCase();
+
+  // Keep unique UDP candidates only (prioritizing srflx and host IPv4) to keep QR codes crisp & tiny
+  const rawCands = Array.from(sdp.matchAll(/^a=candidate:(.+)$/gm)).map((m) => m[1].trim());
+  const udpCands = rawCands.filter((line) => /\budp\b/i.test(line));
+  const prioritized = [
+    ...udpCands.filter((c) => /\btyp srflx\b/i.test(c)),
+    ...udpCands.filter((c) => /\btyp host\b/i.test(c) && !/\.local\b/i.test(c)),
+    ...udpCands.filter((c) => /\btyp host\b/i.test(c) && /\.local\b/i.test(c)),
+    ...udpCands.filter((c) => /\btyp relay\b/i.test(c)),
+  ];
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const c of prioritized) {
+    const key = c.split(/\s+/).slice(2, 8).join(' ');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(c);
+    if (unique.length >= 6) break;
+  }
+
+  return {
+    t: desc.type === 'offer' ? 'o' : 'a',
+    u: uMatch[1],
+    p: pMatch[1],
+    f: fpHex,
+    m: mMatch?.[1] || '0',
+    x: xMatch?.[1] || (desc.type === 'offer' ? 'actpass' : 'active'),
+    c: unique.length > 0 ? unique : rawCands.slice(0, 4),
+  };
+}
+
+function unpackDataChannelSdp(payload: CompactSdpPayload): RTCSessionDescriptionInit | null {
+  if (!payload.u || !payload.p || !payload.f || !/^[0-9a-fA-F]{64}$/.test(payload.f)) {
+    return null;
+  }
+  const isOffer = payload.t === 'o';
+  const fpPairs = payload.f.match(/.{2}/g);
+  if (!fpPairs) return null;
+  const fpFormatted = fpPairs.join(':').toUpperCase();
+  const midVal = payload.m || '0';
+  const setupVal = payload.x || (isOffer ? 'actpass' : 'active');
+  const candidates = Array.isArray(payload.c) ? payload.c : [];
+
+  const lines = [
+    'v=0',
+    `o=- ${isOffer ? '4829103847' : '9182736455'} 2 IN IP4 127.0.0.1`,
+    's=-',
+    't=0 0',
+    `a=group:BUNDLE ${midVal}`,
+    'a=msid-semantic: WMS',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+    'c=IN IP4 0.0.0.0',
+    `a=ice-ufrag:${payload.u}`,
+    `a=ice-pwd:${payload.p}`,
+    'a=ice-options:trickle',
+    `a=fingerprint:sha-256 ${fpFormatted}`,
+    `a=setup:${setupVal}`,
+    `a=mid:${midVal}`,
+    'a=sctp-port:5000',
+    'a=max-message-size:262144',
+    ...candidates.map((cand) => `a=candidate:${cand}`),
+    '',
+  ];
+
+  return {
+    type: isOffer ? 'offer' : 'answer',
+    sdp: lines.join('\r\n'),
+  };
+}
+
 /**
- * Compresses a WebRTC Offer/Answer SDP into a compact shareable/QR-scannable token.
+ * Encodes a WebRTC DataChannel Offer/Answer into a compact, universal, QR-friendly token (W2:).
+ * Works across all browsers without requiring CompressionStream/DecompressionStream.
  */
 export async function encodeSignalCode(desc: RTCSessionDescriptionInit): Promise<string> {
-  const payload = JSON.stringify({ t: desc.type === 'offer' ? 'o' : 'a', s: desc.sdp || '' });
-  const rawBytes = new TextEncoder().encode(payload);
-  try {
-    if (typeof CompressionStream !== 'undefined') {
-      const cs = new CompressionStream('deflate-raw');
-      const writer = cs.writable.getWriter();
-      await writer.write(rawBytes);
-      await writer.close();
-      const buf = new Uint8Array(await new Response(cs.readable).arrayBuffer());
-      return `Z1:${bytesToBase64Url(buf)}`;
-    }
-  } catch {
-    // Fallback to raw base64url
+  const packed = packDataChannelSdp(desc);
+  if (packed) {
+    const raw = new TextEncoder().encode(JSON.stringify(packed));
+    return `W2:${bytesToBase64Url(raw)}`;
   }
-  return `R1:${bytesToBase64Url(rawBytes)}`;
+  const fallback = JSON.stringify({ t: desc.type === 'offer' ? 'o' : 'a', s: desc.sdp || '' });
+  return `R1:${bytesToBase64Url(new TextEncoder().encode(fallback))}`;
 }
 
 export async function decodeSignalCode(code: string): Promise<RTCSessionDescriptionInit | null> {
   try {
-    const trimmed = code.trim();
+    const compact = code.replace(/\s+/g, '');
+    if (!compact) return null;
+
+    if (compact.startsWith('W2:')) {
+      const jsonText = new TextDecoder().decode(base64UrlToBytes(compact.slice(3)));
+      const parsed = JSON.parse(jsonText) as CompactSdpPayload;
+      return unpackDataChannelSdp(parsed);
+    }
+
     let jsonText = '';
-    if (trimmed.startsWith('Z1:') && typeof DecompressionStream !== 'undefined') {
-      const bytes = base64UrlToBytes(trimmed.slice(3));
+    if (compact.startsWith('Z1:') && typeof DecompressionStream !== 'undefined') {
+      const bytes = base64UrlToBytes(compact.slice(3));
       const ds = new DecompressionStream('deflate-raw');
       const writer = ds.writable.getWriter();
       await writer.write(bytes as unknown as BufferSource);
       await writer.close();
       const buf = await new Response(ds.readable).arrayBuffer();
       jsonText = new TextDecoder().decode(buf);
-    } else if (trimmed.startsWith('R1:')) {
-      jsonText = new TextDecoder().decode(base64UrlToBytes(trimmed.slice(3)));
+    } else if (compact.startsWith('R1:')) {
+      jsonText = new TextDecoder().decode(base64UrlToBytes(compact.slice(3)));
     } else {
-      jsonText = trimmed;
+      jsonText = code.trim();
     }
     const parsed = JSON.parse(jsonText) as { t: string; s: string };
     if (!parsed.s) return null;

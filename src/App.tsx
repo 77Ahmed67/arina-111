@@ -14,7 +14,7 @@ import { useP2PRoom } from './hooks/useP2PRoom';
 export type TransportMode = 'p2p' | 'online';
 
 export default function App() {
-  const [transport, setTransport] = useState<TransportMode>('p2p');
+  const [transport, setTransport] = useState<TransportMode>('online');
   const p2p = useP2PRoom();
   const ws = useGameSocket();
   const camera = useCamera('backdrop');

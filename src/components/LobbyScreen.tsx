@@ -10,6 +10,7 @@ import {
   Palette,
   Play,
   ScanLine,
+  Share2,
   Users,
   VideoOff,
   WifiOff,
@@ -99,6 +100,7 @@ export function LobbyScreen({
   const [answerCopied, setAnswerCopied] = useState(false);
   const [showCalibrator, setShowCalibrator] = useState(false);
   const [showOfferScanner, setShowOfferScanner] = useState(false);
+  const [showRoomScanner, setShowRoomScanner] = useState(false);
   const answerCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -110,10 +112,10 @@ export function LobbyScreen({
 
   useEffect(() => {
     if (!p2p.pendingAnswerCode || !answerCanvasRef.current) return;
-    if (p2p.pendingAnswerCode.length <= 2400) {
+    if (p2p.pendingAnswerCode.length <= 2900) {
       void QRCode.toCanvas(answerCanvasRef.current, p2p.pendingAnswerCode, {
-        width: 184,
-        margin: 1,
+        width: 220,
+        margin: 2,
         errorCorrectionLevel: 'L',
         color: { dark: '#0c1015', light: '#f8fafc' },
       });
@@ -135,9 +137,46 @@ export function LobbyScreen({
   const alphaPlayers = snapshot ? snapshot.players.filter((p) => p.team === 'alpha') : [];
   const bravoPlayers = snapshot ? snapshot.players.filter((p) => p.team === 'bravo') : [];
 
+  const isDevPreview =
+    typeof window !== 'undefined' && window.location.hostname.includes('ais-dev-');
+
+  const sharedAppUrl =
+    typeof window !== 'undefined'
+      ? window.location.origin.replace('://ais-dev-', '://ais-pre-')
+      : '';
+
+  // IMPORTANT: Always invite to the exact same origin where the room actually exists!
+  // Rewriting ais-dev -> ais-pre breaks the room code because they are two separate servers.
+  const getInviteUrl = (roomId: string) => {
+    if (typeof window === 'undefined') return `/?room=${roomId}`;
+    return `${window.location.origin}/?room=${roomId}`;
+  };
+
+  const getWhatsappHref = (roomId: string) => {
+    const inviteUrl = getInviteUrl(roomId);
+    const text = `ادخل معايا لعبة ساحة AR! رمز الغرفة: ${roomId}\n${inviteUrl}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  };
+
+  const extractRoomCode = (raw: string): string => {
+    const urlMatch = raw.match(/[?&]room=([A-Za-z0-9]{4,5})/i);
+    if (urlMatch) return urlMatch[1].toUpperCase();
+    const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return cleaned.slice(0, 5);
+  };
+
+  const handleScanRoomQr = (raw: string) => {
+    const code = extractRoomCode(raw);
+    if (code.length >= 4) {
+      setShowRoomScanner(false);
+      setJoinCode(code);
+      onJoinOnlineRoom(code, activeName, preferredTeam);
+    }
+  };
+
   const handleCopyInvite = async () => {
     if (!snapshot) return;
-    const url = `${window.location.origin}/?room=${snapshot.id}`;
+    const url = getInviteUrl(snapshot.id);
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
@@ -310,7 +349,11 @@ export function LobbyScreen({
             طريقة الربط
           </a>
           <span className="text-xs text-slate-400 whitespace-nowrap shrink-0">
-            {transport === 'p2p' ? 'بدون سيرفر (P2P)' : serverConnected ? 'سيرفر متصل' : 'السيرفر غير متصل'}
+            {transport === 'p2p'
+              ? 'بدون سيرفر (P2P)'
+              : serverConnected
+              ? 'غرفة سريعة · متصل'
+              : 'غرفة سريعة · جاهز'}
           </span>
         </nav>
 
@@ -354,7 +397,7 @@ export function LobbyScreen({
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
                 <div>
                   <p className="text-xs font-semibold text-slate-400">
-                    {transport === 'p2p' ? 'غرفة مباشرة بدون سيرفر' : 'غرفة أونلاين'} · دم كل واحد 100 · فريقين (1–4)
+                    {transport === 'p2p' ? 'غرفة مباشرة بدون سيرفر' : 'غرفة بكود سريع'} · دم كل واحد 100 · فريقين (1–4)
                   </p>
                   <div className="mt-1 flex items-center gap-3">
                     <span className="font-mono-num text-3xl sm:text-4xl font-bold tracking-[0.18em] text-amber-400">
@@ -366,15 +409,26 @@ export function LobbyScreen({
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {transport === 'online' && (
-                    <button
-                      onClick={() => void handleCopyInvite()}
-                      className="flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20"
-                    >
-                      {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-                      <span>{copied ? 'تم النسخ' : 'نسخ رابط الغرفة'}</span>
-                    </button>
+                    <>
+                      <a
+                        href={getWhatsappHref(snapshot.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                      >
+                        <Share2 className="h-4 w-4" />
+                        <span>إرسال على واتساب</span>
+                      </a>
+                      <button
+                        onClick={() => void handleCopyInvite()}
+                        className="flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20"
+                      >
+                        {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                        <span>{copied ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                      </button>
+                    </>
                   )}
                   <button
                     onClick={onLeaveRoom}
@@ -385,6 +439,22 @@ export function LobbyScreen({
                   </button>
                 </div>
               </div>
+
+              {transport === 'online' && isDevPreview && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100">
+                  <span>
+                    أنت الآن على رابط التجربة الخاص، وأصحابك لن يروا هذه الغرفة على رابط المشاركة العام. افتحوا كلكم نفس رابط اللعب العام لتعمل الأكواد فوراً.
+                  </span>
+                  <a
+                    href={sharedAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 rounded-lg bg-amber-400 px-3 py-1.5 font-extrabold text-slate-950 hover:bg-amber-300"
+                  >
+                    فتح رابط اللعب العام
+                  </a>
+                </div>
+              )}
 
               {/* Calibrate Shirt Color */}
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/35 bg-amber-500/10 p-4">
@@ -505,15 +575,15 @@ export function LobbyScreen({
             <div id="play-panel" className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-6 space-y-6">
                 <p className="text-sm font-semibold text-amber-400">
-                  بدون سيرفر · تليفون لتليفون · دم كل واحد 100 · فريقين (1–4)
+                  كود 5 حروف أو QR أو واتساب · دم كل واحد 100 · فريقين (1–4)
                 </p>
                 <h1 className="font-display text-4xl font-extrabold leading-[1.15] text-white sm:text-5xl [text-wrap:balance]">
-                  العب مع أصحابك في الأوضة بالكاميرا بدون سيرفر
+                  العب مع أصحابك في الأوضة بالكاميرا في ثواني
                 </h1>
                 <p className="max-w-xl text-base leading-relaxed text-slate-300">
-                  اللعبة تشتغل مباشرة بين التليفونات (هوت سبوت أو ربط البلوتوث أو نفس الواي فاي)
-                  من غير سيرفر. امشي بتليفونك، افتح الكاميرا وصوّب على صاحبك اللي قدامك — دم كل
-                  واحد 100 والضربة بتوصل له فوراً مع اهتزاز وصورة الإثبات.
+                  اضغط <strong className="text-white">إنشاء غرفة</strong> وابعت كود الـ 5 حروف أو رابط
+                  الواتساب لأصحابك عشان يدخلوا معاك فوراً. امشي بتليفونك وصوّب الكاميرا على صاحبك اللي
+                  قدامك — دم كل واحد 100 والضربة بتوصل له مع اهتزاز وصورة الإثبات.
                 </p>
 
                 <div className="flex items-center gap-4 pt-1">
@@ -541,8 +611,16 @@ export function LobbyScreen({
               </div>
 
               <section className="lg:col-span-6 rounded-2xl border border-white/10 bg-[#121820]/88 p-6 backdrop-blur-md shadow-2xl space-y-5">
-                {/* Transport selector: Serverless P2P FIRST (default!) */}
+                {/* Transport selector: Quick 5-letter code FIRST (default!) */}
                 <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-black/40 p-1">
+                  <button
+                    onClick={() => onChangeTransport('online')}
+                    className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
+                      transport === 'online' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <span>غرفة بكود سريع</span>
+                  </button>
                   <button
                     onClick={() => onChangeTransport('p2p')}
                     className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
@@ -550,15 +628,7 @@ export function LobbyScreen({
                     }`}
                   >
                     <WifiOff className="h-3.5 w-3.5" />
-                    <span>بدون سيرفر (مباشر)</span>
-                  </button>
-                  <button
-                    onClick={() => onChangeTransport('online')}
-                    className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
-                      transport === 'online' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <span>غرفة أونلاين</span>
+                    <span>بدون سيرفر (P2P)</span>
                   </button>
                 </div>
 
@@ -656,12 +726,20 @@ export function LobbyScreen({
                             أظهر هذا الكود لتليفون صاحبك (المضيف) ليمسحه أو يلصقه:
                           </p>
                           <div className="flex flex-col sm:flex-row items-center gap-3">
-                            {p2p.pendingAnswerCode.length <= 2400 && (
-                              <div className="shrink-0 rounded-xl bg-[#f8fafc] p-2">
-                                <canvas ref={answerCanvasRef} className="block h-[148px] w-[148px]" />
+                            {p2p.pendingAnswerCode.length <= 2900 && (
+                              <div className="shrink-0 rounded-xl bg-[#f8fafc] p-2 shadow-lg">
+                                <canvas ref={answerCanvasRef} className="block h-[180px] w-[180px]" />
                               </div>
                             )}
                             <div className="flex-1 flex flex-col gap-2 w-full">
+                              <input
+                                type="text"
+                                readOnly
+                                dir="ltr"
+                                value={p2p.pendingAnswerCode}
+                                onFocus={(e) => e.currentTarget.select()}
+                                className="w-full min-h-[38px] rounded-lg border border-white/15 bg-black/50 px-2.5 text-[11px] font-mono-num text-slate-200 focus:border-emerald-400 focus:outline-none"
+                              />
                               <button
                                 onClick={() => void handleCopyAnswer()}
                                 className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-xs font-extrabold text-slate-950"
@@ -683,34 +761,59 @@ export function LobbyScreen({
                   </>
                 ) : (
                   <>
+                    {isDevPreview && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100">
+                        <span>للعب مع أصحابك، افتح رابط اللعب العام حتى تكونوا جميعاً على نفس الغرفة.</span>
+                        <a
+                          href={sharedAppUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="shrink-0 rounded-lg bg-amber-400 px-3 py-1.5 font-extrabold text-slate-950 hover:bg-amber-300"
+                        >
+                          فتح الرابط العام
+                        </a>
+                      </div>
+                    )}
+
                     <button
-                      disabled={!serverConnected}
                       onClick={() => onCreateOnlineRoom(activeName, mode, detectionMode, preferredTeam)}
-                      className="flex w-full min-h-[52px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 hover:bg-amber-400 active:scale-[0.98] disabled:opacity-45"
+                      className="flex w-full min-h-[52px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 hover:bg-amber-400 active:scale-[0.98]"
                     >
                       <Play className="h-5 w-5 fill-current" />
-                      <span>{serverConnected ? 'إنشاء غرفة أونلاين' : 'جاري انتظار السيرفر...'}</span>
+                      <span>إنشاء غرفة جديدة</span>
                     </button>
 
                     <div className="border-t border-white/10 pt-4">
                       <label htmlFor="room-code-input" className="block text-xs font-semibold text-slate-300 mb-2">
-                        عندك رمز غرفة أونلاين؟
+                        عندك رمز الغرفة أو رابطها؟ اكتبه أو الصقه أو امسح QR
                       </label>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <input
                           id="room-code-input"
                           type="text"
-                          maxLength={5}
                           value={joinCode}
-                          onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                          onChange={(e) => setJoinCode(extractRoomCode(e.target.value))}
                           placeholder="K7M2P"
                           dir="ltr"
-                          className="font-mono-num flex-1 min-h-[48px] rounded-xl border border-white/15 bg-black/40 px-4 text-center text-lg font-bold tracking-[0.2em] text-white placeholder:text-slate-600 focus:border-amber-400 focus:outline-none"
+                          className="font-mono-num flex-1 min-w-[120px] min-h-[48px] rounded-xl border border-white/15 bg-black/40 px-4 text-center text-lg font-bold tracking-[0.2em] text-white placeholder:text-slate-600 focus:border-amber-400 focus:outline-none"
                         />
                         <button
-                          disabled={!serverConnected || joinCode.trim().length < 4}
+                          type="button"
+                          onClick={() => setShowRoomScanner(true)}
+                          className="flex min-h-[48px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/20"
+                          title="مسح كود QR"
+                        >
+                          <ScanLine className="h-4 w-4 text-amber-400" />
+                          <span>QR</span>
+                        </button>
+                        <button
+                          disabled={joinCode.trim().length < 4}
                           onClick={() => onJoinOnlineRoom(joinCode.trim(), activeName, preferredTeam)}
-                          className="min-h-[48px] rounded-xl border border-white/20 bg-white/10 px-6 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-40"
+                          className={`min-h-[48px] rounded-xl px-6 text-sm font-extrabold disabled:opacity-40 ${
+                            initialRoomCode && joinCode === initialRoomCode
+                              ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                              : 'bg-white/15 border border-white/20 text-white hover:bg-white/25'
+                          }`}
                         >
                           انضمام
                         </button>
@@ -769,6 +872,15 @@ export function LobbyScreen({
           camera={camera}
           onScan={(code) => void handleJoinOffer(code)}
           onClose={() => setShowOfferScanner(false)}
+        />
+      )}
+
+      {showRoomScanner && (
+        <QrScannerModal
+          title="امسح كود QR الخاص بالغرفة"
+          camera={camera}
+          onScan={handleScanRoomQr}
+          onClose={() => setShowRoomScanner(false)}
         />
       )}
     </div>

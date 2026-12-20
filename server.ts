@@ -14,6 +14,7 @@ import {
 } from './src/shared/types.ts';
 import type {
   ClientMessage,
+  DamageEvent,
   DetectionMode,
   GameMode,
   HsvColor,
@@ -21,6 +22,7 @@ import type {
   PlayerState,
   RoomSnapshot,
   ServerMessage,
+  ShotVisualEvent,
   TeamId,
   WeaponId,
 } from './src/shared/types.ts';
@@ -47,6 +49,7 @@ interface InternalRoom {
   teamScores: Record<TeamId, number>;
   players: Map<string, PlayerState>;
   playerSessions: Map<string, string>;
+  pendingEvents: Map<string, ServerMessage[]>; // for HTTP fallback polling clients
   killFeed: KillFeedItem[];
   lastBroadcastAt: number;
   dirty: boolean;
@@ -187,27 +190,107 @@ function buildSnapshot(room: InternalRoom): RoomSnapshot {
   };
 }
 
+function queueEvent(room: InternalRoom, playerId: string, msg: ServerMessage): void {
+  const list = room.pendingEvents.get(playerId) ?? [];
+  list.push(msg);
+  if (list.length > 16) list.shift();
+  room.pendingEvents.set(playerId, list);
+}
+
+function flushEvents(room: InternalRoom, playerId: string): ServerMessage[] {
+  const list = room.pendingEvents.get(playerId) ?? [];
+  room.pendingEvents.set(playerId, []);
+  return list;
+}
+
 function sendJson(ws: WebSocket, payload: ServerMessage): void {
   if (ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
   }
 }
 
-function broadcastToRoom(roomId: string, payload: ServerMessage, excludeConn?: ClientConn): void {
+function broadcastToRoom(room: InternalRoom, payload: ServerMessage, excludeConn?: ClientConn): void {
   const encoded = JSON.stringify(payload);
   for (const conn of clients) {
-    if (conn.roomId === roomId && conn !== excludeConn && conn.ws.readyState === WebSocket.OPEN) {
+    if (conn.roomId === room.id && conn !== excludeConn && conn.ws.readyState === WebSocket.OPEN) {
       conn.ws.send(encoded);
+    }
+  }
+  if (payload.type === 'shot:event') {
+    for (const pid of room.players.keys()) {
+      queueEvent(room, pid, payload);
     }
   }
 }
 
-function sendToPlayer(roomId: string, playerId: string, payload: ServerMessage): void {
+function sendToPlayer(room: InternalRoom, playerId: string, payload: ServerMessage): void {
+  let deliveredWs = false;
   for (const conn of clients) {
-    if (conn.roomId === roomId && conn.playerId === playerId && conn.ws.readyState === WebSocket.OPEN) {
+    if (conn.roomId === room.id && conn.playerId === playerId && conn.ws.readyState === WebSocket.OPEN) {
       conn.ws.send(JSON.stringify(payload));
+      deliveredWs = true;
     }
   }
+  if (!deliveredWs) {
+    queueEvent(room, playerId, payload);
+  }
+}
+
+function createNewRoom(name: string, mode: GameMode, detectionMode: DetectionMode, team: TeamId | undefined, sessionId: string) {
+  const id = randomRoomCode();
+  const playerId = uid('p');
+  const chosenTeam: TeamId = team === 'bravo' ? 'bravo' : 'alpha';
+  const host = createPlayer(playerId, name, chosenTeam, true);
+  const room: InternalRoom = {
+    id,
+    mode: mode === 'respawn' ? 'respawn' : 'elimination',
+    detectionMode: detectionMode === 'free' ? 'free' : 'color',
+    phase: 'lobby',
+    hostId: playerId,
+    countdownEndsAt: 0,
+    matchStartedAt: 0,
+    matchEndsAt: 0,
+    winnerTeam: null,
+    winnerName: null,
+    teamScores: { alpha: 0, bravo: 0 },
+    players: new Map([[playerId, host]]),
+    playerSessions: new Map([[sessionId, playerId]]),
+    pendingEvents: new Map(),
+    killFeed: [],
+    lastBroadcastAt: 0,
+    dirty: true,
+    createdAt: Date.now(),
+  };
+  rooms.set(id, room);
+  return { room, player: host };
+}
+
+function joinExistingRoom(roomIdRaw: string, name: string, teamPref: TeamId | undefined, sessionId: string) {
+  const roomId = String(roomIdRaw || '').toUpperCase().trim();
+  const room = rooms.get(roomId);
+  if (!room) return { error: 'رمز الغرفة غير صحيح أو انتهت الغرفة' } as const;
+  const existingPlayerId = room.playerSessions.get(sessionId);
+  let player: PlayerState;
+
+  if (existingPlayerId && room.players.has(existingPlayerId)) {
+    player = room.players.get(existingPlayerId)!;
+    player.connected = true;
+    player.name = sanitizeName(name);
+  } else {
+    if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
+      return { error: 'الغرفة ممتلئة (4 ضد 4 الحد الأقصى)' } as const;
+    }
+    const team = pickTeamForJoin(room, teamPref);
+    if (!team) {
+      return { error: 'الفريقين ممتلئين (4 لاعبين لكل فريق)' } as const;
+    }
+    const playerId = uid('p');
+    player = createPlayer(playerId, name, team, false);
+    room.players.set(playerId, player);
+    room.playerSessions.set(sessionId, playerId);
+  }
+  room.dirty = true;
+  return { room, player } as const;
 }
 
 function startMatch(room: InternalRoom): void {
@@ -309,7 +392,6 @@ function handleFire(
 
   if (msg.targetId) {
     const candidate = room.players.get(msg.targetId);
-    // Strict server-side validation: must be alive, on the OPPOSING team (no friendly fire!)
     const minConf = room.detectionMode === 'free' ? 0 : 0.12;
     if (candidate && candidate.id !== shooter.id && candidate.team !== shooter.team && candidate.alive && msg.confidence >= minConf) {
       hitTarget = candidate;
@@ -326,18 +408,16 @@ function handleFire(
           ? msg.proofDataUrl
           : null;
 
-      sendToPlayer(room.id, candidate.id, {
-        type: 'damage:received',
-        event: {
-          attackerId: shooter.id,
-          attackerName: shooter.name,
-          weaponName: weapon.name,
-          damage,
-          headshot,
-          proofDataUrl: safeProof,
-          timestamp: now,
-        },
-      });
+      const dmgEvt: DamageEvent = {
+        attackerId: shooter.id,
+        attackerName: shooter.name,
+        weaponName: weapon.name,
+        damage,
+        headshot,
+        proofDataUrl: safeProof,
+        timestamp: now,
+      };
+      sendToPlayer(room, candidate.id, { type: 'damage:received', event: dmgEvt });
 
       if (candidate.hp <= 0) {
         candidate.alive = false;
@@ -350,30 +430,81 @@ function handleFire(
           weaponName: weapon.name,
           headshot,
         });
-
-        if (room.mode === 'respawn') {
-          candidate.respawnAt = now + 5000;
-        }
+        if (room.mode === 'respawn') candidate.respawnAt = now + 5000;
         checkMatchEnd(room);
       }
     }
   }
 
-  broadcastToRoom(room.id, {
-    type: 'shot:event',
-    event: {
-      shooterId: shooter.id,
-      shooterName: shooter.name,
-      weaponId,
-      targetHit: Boolean(hitTarget),
-      headshot,
-      victimId: hitTarget ? hitTarget.id : null,
-      victimName: hitTarget ? hitTarget.name : null,
-      damage,
-      timestamp: now,
-    },
-  });
+  const shotEvt: ShotVisualEvent = {
+    shooterId: shooter.id,
+    shooterName: shooter.name,
+    weaponId,
+    targetHit: Boolean(hitTarget),
+    headshot,
+    victimId: hitTarget ? hitTarget.id : null,
+    victimName: hitTarget ? hitTarget.name : null,
+    damage,
+    timestamp: now,
+  };
+  broadcastToRoom(room, { type: 'shot:event', event: shotEvt });
   room.dirty = true;
+}
+
+function applyRoomAction(room: InternalRoom, player: PlayerState, msg: ClientMessage): string | null {
+  switch (msg.type) {
+    case 'room:ready':
+      player.ready = Boolean(msg.ready);
+      room.dirty = true;
+      break;
+    case 'room:team': {
+      if (room.phase !== 'lobby') return null;
+      const targetTeam: TeamId = msg.team === 'bravo' ? 'bravo' : 'alpha';
+      if (player.team === targetTeam) return null;
+      if (teamCount(room, targetTeam) >= MAX_TEAM_SIZE) {
+        return `${TEAMS[targetTeam].name} مكتمل (4 لاعبين)`;
+      }
+      player.team = targetTeam;
+      player.color = TEAMS[targetTeam].color;
+      room.dirty = true;
+      break;
+    }
+    case 'room:shirtColor':
+      player.shirtColor = sanitizeShirtColor(msg.shirtColor);
+      room.dirty = true;
+      break;
+    case 'room:settings':
+      if (room.hostId !== player.id || room.phase !== 'lobby') return null;
+      if (msg.mode === 'elimination' || msg.mode === 'respawn') room.mode = msg.mode;
+      if (msg.detectionMode === 'color' || msg.detectionMode === 'free') room.detectionMode = msg.detectionMode;
+      room.dirty = true;
+      break;
+    case 'room:start':
+    case 'room:rematch':
+      if (room.hostId !== player.id) return null;
+      startMatch(room);
+      broadcastToRoom(room, { type: 'room:state', snapshot: buildSnapshot(room) });
+      break;
+    case 'player:weapon':
+      if (WEAPONS[msg.weaponId]) {
+        player.weaponId = msg.weaponId;
+        player.reloadingUntil = 0;
+        room.dirty = true;
+      }
+      break;
+    case 'player:reload': {
+      const w = WEAPONS[player.weaponId];
+      if (player.reloadingUntil === 0 && player.ammo[player.weaponId] < w.magSize && player.reserve[player.weaponId] > 0) {
+        player.reloadingUntil = Date.now() + w.reloadMs;
+        room.dirty = true;
+      }
+      break;
+    }
+    case 'player:fire':
+      handleFire(room, player, msg);
+      break;
+  }
+  return null;
 }
 
 function handleDisconnect(conn: ClientConn): void {
@@ -396,34 +527,28 @@ function handleDisconnect(conn: ClientConn): void {
   }
 }
 
-function leaveCurrentRoom(conn: ClientConn): void {
-  if (!conn.roomId || !conn.playerId) return;
-  const room = rooms.get(conn.roomId);
-  if (room) {
-    const leaving = room.players.get(conn.playerId);
-    if (leaving) {
-      room.players.delete(conn.playerId);
-      if (conn.sessionId) room.playerSessions.delete(conn.sessionId);
-      if (room.hostId === leaving.id) {
-        const nextHost = Array.from(room.players.values())[0];
-        if (nextHost) {
-          nextHost.isHost = true;
-          room.hostId = nextHost.id;
-        }
-      }
-      if (room.players.size === 0) {
-        rooms.delete(room.id);
-      } else {
-        checkMatchEnd(room);
-        room.dirty = true;
-      }
+function removePlayerFromRoom(roomId: string, playerId: string, sessionId: string | null): void {
+  const room = rooms.get(roomId);
+  if (!room) return;
+  const leaving = room.players.get(playerId);
+  if (!leaving) return;
+  room.players.delete(playerId);
+  if (sessionId) room.playerSessions.delete(sessionId);
+  if (room.hostId === leaving.id) {
+    const nextHost = Array.from(room.players.values())[0];
+    if (nextHost) {
+      nextHost.isHost = true;
+      room.hostId = nextHost.id;
     }
   }
-  conn.roomId = null;
-  conn.playerId = null;
+  if (room.players.size === 0) {
+    rooms.delete(room.id);
+  } else {
+    checkMatchEnd(room);
+    room.dirty = true;
+  }
 }
 
-// Fast lightweight server loop for countdown, reloads, respawns, and state broadcast
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
@@ -431,19 +556,16 @@ setInterval(() => {
       rooms.delete(room.id);
       continue;
     }
-
     if (room.phase === 'countdown' && now >= room.countdownEndsAt) {
       room.phase = 'playing';
       room.matchStartedAt = now;
       room.dirty = true;
     }
-
     if (room.phase === 'playing') {
       for (const p of room.players.values()) {
         if (p.reloadingUntil > 0 && now >= p.reloadingUntil) {
           const w = WEAPONS[p.weaponId];
-          const need = w.magSize - p.ammo[p.weaponId];
-          const take = Math.min(need, p.reserve[p.weaponId]);
+          const take = Math.min(w.magSize - p.ammo[p.weaponId], p.reserve[p.weaponId]);
           p.ammo[p.weaponId] += take;
           p.reserve[p.weaponId] -= take;
           p.reloadingUntil = 0;
@@ -461,40 +583,105 @@ setInterval(() => {
         checkMatchEnd(room);
       }
     }
-
     if (room.dirty && now - room.lastBroadcastAt >= 60) {
       room.lastBroadcastAt = now;
       room.dirty = false;
-      broadcastToRoom(room.id, { type: 'room:state', snapshot: buildSnapshot(room) });
+      broadcastToRoom(room, { type: 'room:state', snapshot: buildSnapshot(room) });
     }
   }
 }, 50);
 
 async function bootstrap(): Promise<void> {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '160kb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, activeRooms: rooms.size, connectedPlayers: clients.size });
   });
 
-  app.get('/api/room/:code', (req, res) => {
+  // HTTP REST fallback routes (so rooms work reliably even if a mobile proxy blocks WebSockets!)
+  app.post('/api/rooms', (req, res) => {
+    const body = req.body ?? {};
+    const sessionId = String(body.sessionId || uid('s'));
+    const { room, player } = createNewRoom(
+      String(body.name || 'مقاتل'),
+      body.mode === 'respawn' ? 'respawn' : 'elimination',
+      body.detectionMode === 'free' ? 'free' : 'color',
+      body.team === 'bravo' ? 'bravo' : 'alpha',
+      sessionId,
+    );
+    res.json({
+      roomId: room.id,
+      playerId: player.id,
+      sessionId,
+      snapshot: buildSnapshot(room),
+    });
+  });
+
+  app.post('/api/rooms/:code/join', (req, res) => {
+    const body = req.body ?? {};
+    const sessionId = String(body.sessionId || uid('s'));
+    const result = joinExistingRoom(
+      String(req.params.code || ''),
+      String(body.name || 'مقاتل'),
+      body.team === 'bravo' ? 'bravo' : body.team === 'alpha' ? 'alpha' : undefined,
+      sessionId,
+    );
+    if ('error' in result) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    broadcastToRoom(result.room, { type: 'room:state', snapshot: buildSnapshot(result.room) });
+    res.json({
+      roomId: result.room.id,
+      playerId: result.player.id,
+      sessionId,
+      snapshot: buildSnapshot(result.room),
+    });
+  });
+
+  app.get('/api/rooms/:code/state', (req, res) => {
     const code = String(req.params.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) {
-      res.status(404).json({ exists: false, message: 'الغرفة غير موجودة' });
+      res.status(404).json({ error: 'انتهت الغرفة' });
       return;
     }
-    res.json({
-      exists: true,
-      id: room.id,
-      mode: room.mode,
-      phase: room.phase,
-      alphaCount: teamCount(room, 'alpha'),
-      bravoCount: teamCount(room, 'bravo'),
-      maxTeamSize: MAX_TEAM_SIZE,
-      maxPlayers: MAX_PLAYERS_PER_ROOM,
-    });
+    const playerId = String(req.query.playerId || '');
+    const events = playerId ? flushEvents(room, playerId) : [];
+    res.json({ snapshot: buildSnapshot(room), events });
+  });
+
+  app.post('/api/rooms/:code/action', (req, res) => {
+    const code = String(req.params.code || '').toUpperCase().trim();
+    const room = rooms.get(code);
+    if (!room) {
+      res.status(404).json({ error: 'الغرفة غير موجودة' });
+      return;
+    }
+    const playerId = String(req.body?.playerId || '');
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId : null;
+    const msg = req.body?.action as ClientMessage | undefined;
+    if (!msg) {
+      res.status(400).json({ error: 'طلب غير صالح' });
+      return;
+    }
+    if (msg.type === 'room:leave') {
+      removePlayerFromRoom(room.id, playerId, sessionId);
+      res.json({ ok: true });
+      return;
+    }
+    const player = room.players.get(playerId);
+    if (!player) {
+      res.status(403).json({ error: 'اللاعب غير موجود في الغرفة' });
+      return;
+    }
+    const errMsg = applyRoomAction(room, player, msg);
+    if (errMsg) {
+      res.status(400).json({ error: errMsg });
+      return;
+    }
+    res.json({ snapshot: buildSnapshot(room), events: flushEvents(room, playerId) });
   });
 
   const server = http.createServer(app);
@@ -518,85 +705,38 @@ async function bootstrap(): Promise<void> {
       }
 
       if (msg.type === 'room:create') {
-        leaveCurrentRoom(conn);
-        const id = randomRoomCode();
-        const playerId = uid('p');
+        if (conn.roomId && conn.playerId) removePlayerFromRoom(conn.roomId, conn.playerId, conn.sessionId);
         const sessionId = msg.sessionId || uid('s');
-        const team: TeamId = msg.team === 'bravo' ? 'bravo' : 'alpha';
-        const host = createPlayer(playerId, msg.name, team, true);
-        const room: InternalRoom = {
-          id,
-          mode: msg.mode === 'respawn' ? 'respawn' : 'elimination',
-          detectionMode: msg.detectionMode === 'free' ? 'free' : 'color',
-          phase: 'lobby',
-          hostId: playerId,
-          countdownEndsAt: 0,
-          matchStartedAt: 0,
-          matchEndsAt: 0,
-          winnerTeam: null,
-          winnerName: null,
-          teamScores: { alpha: 0, bravo: 0 },
-          players: new Map([[playerId, host]]),
-          playerSessions: new Map([[sessionId, playerId]]),
-          killFeed: [],
-          lastBroadcastAt: 0,
-          dirty: true,
-          createdAt: Date.now(),
-        };
-        rooms.set(id, room);
-        conn.roomId = id;
-        conn.playerId = playerId;
+        const { room, player } = createNewRoom(msg.name, msg.mode, msg.detectionMode, msg.team, sessionId);
+        conn.roomId = room.id;
+        conn.playerId = player.id;
         conn.sessionId = sessionId;
-
-        sendJson(ws, { type: 'room:joined', roomId: id, playerId, sessionId, snapshot: buildSnapshot(room) });
+        sendJson(ws, { type: 'room:joined', roomId: room.id, playerId: player.id, sessionId, snapshot: buildSnapshot(room) });
         return;
       }
 
       if (msg.type === 'room:join') {
-        const roomId = String(msg.roomId || '').toUpperCase().trim();
-        const room = rooms.get(roomId);
-        if (!room) {
-          sendJson(ws, { type: 'room:error', message: 'رمز الغرفة غير صحيح أو انتهت الغرفة' });
-          return;
-        }
-        if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
-          sendJson(ws, { type: 'room:error', message: 'الغرفة ممتلئة (4 ضد 4 الحد الأقصى)' });
-          return;
-        }
-
-        leaveCurrentRoom(conn);
         const sessionId = msg.sessionId || uid('s');
-        const existingPlayerId = room.playerSessions.get(sessionId);
-        let player: PlayerState;
-
-        if (existingPlayerId && room.players.has(existingPlayerId)) {
-          player = room.players.get(existingPlayerId)!;
-          player.connected = true;
-          player.name = sanitizeName(msg.name);
-        } else {
-          const team = pickTeamForJoin(room, msg.team);
-          if (!team) {
-            sendJson(ws, { type: 'room:error', message: 'الفريقين ممتلئين (4 لاعبين لكل فريق)' });
-            return;
-          }
-          const playerId = uid('p');
-          player = createPlayer(playerId, msg.name, team, false);
-          room.players.set(playerId, player);
-          room.playerSessions.set(sessionId, playerId);
+        const result = joinExistingRoom(msg.roomId, msg.name, msg.team, sessionId);
+        if ('error' in result) {
+          sendJson(ws, { type: 'room:error', message: result.error || 'تعذر الانضمام للغرفة' });
+          return;
         }
-
-        conn.roomId = room.id;
-        conn.playerId = player.id;
+        if (conn.roomId && conn.playerId && conn.roomId !== result.room.id) {
+          removePlayerFromRoom(conn.roomId, conn.playerId, conn.sessionId);
+        }
+        conn.roomId = result.room.id;
+        conn.playerId = result.player.id;
         conn.sessionId = sessionId;
-        room.dirty = true;
-
-        sendJson(ws, { type: 'room:joined', roomId: room.id, playerId: player.id, sessionId, snapshot: buildSnapshot(room) });
-        broadcastToRoom(room.id, { type: 'room:state', snapshot: buildSnapshot(room) }, conn);
+        sendJson(ws, { type: 'room:joined', roomId: result.room.id, playerId: result.player.id, sessionId, snapshot: buildSnapshot(result.room) });
+        broadcastToRoom(result.room, { type: 'room:state', snapshot: buildSnapshot(result.room) }, conn);
         return;
       }
 
       if (msg.type === 'room:leave') {
-        leaveCurrentRoom(conn);
+        if (conn.roomId && conn.playerId) removePlayerFromRoom(conn.roomId, conn.playerId, conn.sessionId);
+        conn.roomId = null;
+        conn.playerId = null;
         return;
       }
 
@@ -606,65 +746,8 @@ async function bootstrap(): Promise<void> {
       const player = room.players.get(conn.playerId);
       if (!player) return;
 
-      switch (msg.type) {
-        case 'room:ready': {
-          player.ready = Boolean(msg.ready);
-          room.dirty = true;
-          break;
-        }
-        case 'room:team': {
-          if (room.phase !== 'lobby') return;
-          const targetTeam: TeamId = msg.team === 'bravo' ? 'bravo' : 'alpha';
-          if (player.team === targetTeam) return;
-          if (teamCount(room, targetTeam) >= MAX_TEAM_SIZE) {
-            sendJson(ws, { type: 'room:error', message: `${TEAMS[targetTeam].name} مكتمل (4 لاعبين)` });
-            return;
-          }
-          player.team = targetTeam;
-          player.color = TEAMS[targetTeam].color;
-          room.dirty = true;
-          break;
-        }
-        case 'room:shirtColor': {
-          player.shirtColor = sanitizeShirtColor(msg.shirtColor);
-          room.dirty = true;
-          break;
-        }
-        case 'room:settings': {
-          if (room.hostId !== player.id || room.phase !== 'lobby') return;
-          if (msg.mode === 'elimination' || msg.mode === 'respawn') room.mode = msg.mode;
-          if (msg.detectionMode === 'color' || msg.detectionMode === 'free') room.detectionMode = msg.detectionMode;
-          room.dirty = true;
-          break;
-        }
-        case 'room:start':
-        case 'room:rematch': {
-          if (room.hostId !== player.id) return;
-          startMatch(room);
-          broadcastToRoom(room.id, { type: 'room:state', snapshot: buildSnapshot(room) });
-          break;
-        }
-        case 'player:weapon': {
-          if (WEAPONS[msg.weaponId]) {
-            player.weaponId = msg.weaponId;
-            player.reloadingUntil = 0;
-            room.dirty = true;
-          }
-          break;
-        }
-        case 'player:reload': {
-          const w = WEAPONS[player.weaponId];
-          if (player.reloadingUntil === 0 && player.ammo[player.weaponId] < w.magSize && player.reserve[player.weaponId] > 0) {
-            player.reloadingUntil = Date.now() + w.reloadMs;
-            room.dirty = true;
-          }
-          break;
-        }
-        case 'player:fire': {
-          handleFire(room, player, msg);
-          break;
-        }
-      }
+      const errMsg = applyRoomAction(room, player, msg);
+      if (errMsg) sendJson(ws, { type: 'room:error', message: errMsg });
     });
 
     ws.on('close', () => handleDisconnect(conn));

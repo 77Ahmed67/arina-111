@@ -30,7 +30,7 @@ export function QrScannerModal({ title, camera, onScan, onClose }: QrScannerModa
       const canvas = canvasRef.current;
       if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
 
-      const w = 360;
+      const w = Math.min(720, video.videoWidth);
       const h = Math.round((video.videoHeight / video.videoWidth) * w);
       canvas.width = w;
       canvas.height = h;
@@ -39,13 +39,13 @@ export function QrScannerModal({ title, camera, onScan, onClose }: QrScannerModa
 
       ctx.drawImage(video, 0, 0, w, h);
       const imageData = ctx.getImageData(0, 0, w, h);
-      const code = jsQR(imageData.data, w, h, { inversionAttempts: 'dontInvert' });
+      const code = jsQR(imageData.data, w, h, { inversionAttempts: 'attemptBoth' });
       if (code?.data) {
         doneRef.current = true;
         setHint('تم المسح بنجاح!');
         onScan(code.data);
       }
-    }, 180);
+    }, 160);
     return () => window.clearInterval(id);
   }, [camera.streamActive, camera.videoRef, onScan]);
 

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  ArenaTheme,
   ClientMessage,
   DamageEvent,
+  DetectionMode,
   GameMode,
-  LootKind,
+  HsvColor,
   RoomSnapshot,
   ServerMessage,
   ShotVisualEvent,
@@ -14,7 +14,7 @@ import type {
 
 function getOrCreateSessionId(): string {
   try {
-    const key = 'ar_arena_session_id';
+    const key = 'ar_room_session_id';
     const existing = localStorage.getItem(key);
     if (existing) return existing;
     const created = `ses_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
@@ -34,22 +34,25 @@ export interface GameSocketState {
   pingMs: number;
   lastShotEvent: ShotVisualEvent | null;
   lastDamageEvent: DamageEvent | null;
-  lastLootNotice: { id: number; kind: LootKind; label: string } | null;
-  lastHealAt: number;
   clearError: () => void;
-  createRoom: (name: string, mode: GameMode, arenaTheme: ArenaTheme, team?: TeamId) => void;
+  createRoom: (name: string, mode: GameMode, detectionMode: DetectionMode, team?: TeamId) => void;
   joinRoom: (roomId: string, name: string, team?: TeamId) => void;
   leaveRoom: () => void;
   setReady: (ready: boolean) => void;
   switchTeam: (team: TeamId) => void;
-  updateSettings: (settings: { mode?: GameMode; arenaTheme?: ArenaTheme; useGpsPositions?: boolean }) => void;
+  setShirtColor: (color: HsvColor | null) => void;
+  updateSettings: (settings: { mode?: GameMode; detectionMode?: DetectionMode }) => void;
   startMatch: () => void;
   rematch: () => void;
-  sendPlayerState: (payload: { x: number; z: number; yaw: number; pitch: number; gpsEnabled?: boolean; lat?: number | null; lng?: number | null }) => void;
   selectWeapon: (weaponId: WeaponId) => void;
   reloadWeapon: () => void;
-  useMedkit: () => void;
-  fireWeapon: (yaw: number, pitch: number, weaponId: WeaponId, ads: boolean) => void;
+  fireShot: (payload: {
+    weaponId: WeaponId;
+    targetId: string | null;
+    headshot: boolean;
+    confidence: number;
+    proofDataUrl?: string | null;
+  }) => void;
 }
 
 export function useGameSocket(): GameSocketState {
@@ -58,7 +61,6 @@ export function useGameSocket(): GameSocketState {
   const sessionIdRef = useRef<string>(getOrCreateSessionId());
   const pendingRef = useRef<ClientMessage[]>([]);
   const mountedRef = useRef(true);
-  const noticeSeqRef = useRef(0);
 
   const [connected, setConnected] = useState(false);
   const [roomId, setRoomId] = useState<string | null>(null);
@@ -68,8 +70,6 @@ export function useGameSocket(): GameSocketState {
   const [pingMs, setPingMs] = useState(0);
   const [lastShotEvent, setLastShotEvent] = useState<ShotVisualEvent | null>(null);
   const [lastDamageEvent, setLastDamageEvent] = useState<DamageEvent | null>(null);
-  const [lastLootNotice, setLastLootNotice] = useState<{ id: number; kind: LootKind; label: string } | null>(null);
-  const [lastHealAt, setLastHealAt] = useState(0);
 
   const sendRaw = useCallback((msg: ClientMessage) => {
     const ws = wsRef.current;
@@ -127,13 +127,6 @@ export function useGameSocket(): GameSocketState {
         case 'damage:received':
           setLastDamageEvent(msg.event);
           break;
-        case 'heal:done':
-          setLastHealAt(Date.now());
-          break;
-        case 'loot:picked':
-          noticeSeqRef.current += 1;
-          setLastLootNotice({ id: noticeSeqRef.current, kind: msg.kind, label: msg.label });
-          break;
         case 'pong':
           setPingMs(Math.max(1, Date.now() - msg.ts));
           break;
@@ -176,12 +169,10 @@ export function useGameSocket(): GameSocketState {
     pingMs,
     lastShotEvent,
     lastDamageEvent,
-    lastLootNotice,
-    lastHealAt,
     clearError: useCallback(() => setError(null), []),
     createRoom: useCallback(
-      (name: string, mode: GameMode, arenaTheme: ArenaTheme, team?: TeamId) => {
-        sendRaw({ type: 'room:create', name, mode, arenaTheme, team, sessionId: sessionIdRef.current });
+      (name: string, mode: GameMode, detectionMode: DetectionMode, team?: TeamId) => {
+        sendRaw({ type: 'room:create', name, mode, detectionMode, team, sessionId: sessionIdRef.current });
       },
       [sendRaw],
     ),
@@ -199,25 +190,16 @@ export function useGameSocket(): GameSocketState {
     }, [sendRaw]),
     setReady: useCallback((ready: boolean) => sendRaw({ type: 'room:ready', ready }), [sendRaw]),
     switchTeam: useCallback((team: TeamId) => sendRaw({ type: 'room:team', team }), [sendRaw]),
+    setShirtColor: useCallback((shirtColor: HsvColor | null) => sendRaw({ type: 'room:shirtColor', shirtColor }), [sendRaw]),
     updateSettings: useCallback(
-      (settings: { mode?: GameMode; arenaTheme?: ArenaTheme; useGpsPositions?: boolean }) =>
+      (settings: { mode?: GameMode; detectionMode?: DetectionMode }) =>
         sendRaw({ type: 'room:settings', ...settings }),
       [sendRaw],
     ),
     startMatch: useCallback(() => sendRaw({ type: 'room:start' }), [sendRaw]),
     rematch: useCallback(() => sendRaw({ type: 'room:rematch' }), [sendRaw]),
-    sendPlayerState: useCallback(
-      (payload: { x: number; z: number; yaw: number; pitch: number; gpsEnabled?: boolean; lat?: number | null; lng?: number | null }) =>
-        sendRaw({ type: 'player:state', ...payload }),
-      [sendRaw],
-    ),
     selectWeapon: useCallback((weaponId: WeaponId) => sendRaw({ type: 'player:weapon', weaponId }), [sendRaw]),
     reloadWeapon: useCallback(() => sendRaw({ type: 'player:reload' }), [sendRaw]),
-    useMedkit: useCallback(() => sendRaw({ type: 'player:heal' }), [sendRaw]),
-    fireWeapon: useCallback(
-      (yaw: number, pitch: number, weaponId: WeaponId, ads: boolean) =>
-        sendRaw({ type: 'player:fire', yaw, pitch, weaponId, ads }),
-      [sendRaw],
-    ),
+    fireShot: useCallback((payload) => sendRaw({ type: 'player:fire', ...payload }), [sendRaw]),
   };
 }

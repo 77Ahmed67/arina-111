@@ -1,15 +1,22 @@
-export type GameMode = 'br' | 'dm' | 'training';
+export type GameMode = 'elimination' | 'respawn';
+export type DetectionMode = 'color' | 'free';
 export type TeamId = 'alpha' | 'bravo';
-export type ArenaTheme = 'desert' | 'urban';
 export type RoomPhase = 'lobby' | 'countdown' | 'playing' | 'ended';
-export type WeaponId = 'm416' | 'akm' | 'awm' | 'ump45';
-export type LootKind = 'medkit' | 'armor' | 'awm' | 'ammo';
+export type WeaponId = 'm416' | 'akm' | 'ump45' | 'awm';
+
+export interface HsvColor {
+  h: number; // 0..360
+  s: number; // 0..1
+  v: number; // 0..1
+  hex: string;
+}
 
 export interface TeamDef {
   id: TeamId;
   name: string;
   shortName: string;
   color: string;
+  defaultHsv: HsvColor;
 }
 
 export const TEAMS: Record<TeamId, TeamDef> = {
@@ -18,12 +25,14 @@ export const TEAMS: Record<TeamId, TeamDef> = {
     name: 'الفريق الأزرق',
     shortName: 'الأزرق',
     color: '#38bdf8',
+    defaultHsv: { h: 210, s: 0.72, v: 0.75, hex: '#2563eb' },
   },
   bravo: {
     id: 'bravo',
     name: 'الفريق الأحمر',
     shortName: 'الأحمر',
     color: '#ef4444',
+    defaultHsv: { h: 4, s: 0.78, v: 0.8, hex: '#dc2626' },
   },
 };
 
@@ -36,10 +45,7 @@ export interface WeaponDef {
   fireRateMs: number;
   magSize: number;
   reloadMs: number;
-  range: number;
-  spreadDeg: number;
-  recoilDeg: number;
-  zoomFov: number;
+  zoomScale: number;
   isAuto: boolean;
   isSniper: boolean;
 }
@@ -48,64 +54,52 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   m416: {
     id: 'm416',
     name: 'M416',
-    category: 'رشاش هجومي',
-    damage: 24,
-    headshotMult: 2.1,
-    fireRateMs: 115,
+    category: 'رشاش متوازن',
+    damage: 18,
+    headshotMult: 1.8,
+    fireRateMs: 160,
     magSize: 30,
-    reloadMs: 1750,
-    range: 95,
-    spreadDeg: 1.4,
-    recoilDeg: 1.1,
-    zoomFov: 46,
+    reloadMs: 1700,
+    zoomScale: 1.9,
     isAuto: true,
     isSniper: false,
   },
   akm: {
     id: 'akm',
     name: 'AKM',
-    category: 'رشاش ثقيل',
-    damage: 32,
-    headshotMult: 2.0,
-    fireRateMs: 145,
+    category: 'ضرر عالي',
+    damage: 25,
+    headshotMult: 1.8,
+    fireRateMs: 210,
     magSize: 30,
     reloadMs: 1950,
-    range: 88,
-    spreadDeg: 2.0,
-    recoilDeg: 1.8,
-    zoomFov: 46,
+    zoomScale: 1.8,
     isAuto: true,
     isSniper: false,
   },
   ump45: {
     id: 'ump45',
     name: 'UMP45',
-    category: 'رشاش قريب',
-    damage: 19,
-    headshotMult: 1.85,
-    fireRateMs: 88,
+    category: 'سريع جداً',
+    damage: 14,
+    headshotMult: 1.7,
+    fireRateMs: 115,
     magSize: 25,
     reloadMs: 1400,
-    range: 55,
-    spreadDeg: 2.4,
-    recoilDeg: 0.85,
-    zoomFov: 52,
+    zoomScale: 1.5,
     isAuto: true,
     isSniper: false,
   },
   awm: {
     id: 'awm',
     name: 'AWM',
-    category: 'قناصة دروب',
-    damage: 85,
-    headshotMult: 2.35,
+    category: 'قناصة سكوب',
+    damage: 55,
+    headshotMult: 1.9,
     fireRateMs: 1150,
     magSize: 5,
-    reloadMs: 2400,
-    range: 140,
-    spreadDeg: 0.15,
-    recoilDeg: 3.4,
-    zoomFov: 18,
+    reloadMs: 2300,
+    zoomScale: 3.4,
     isAuto: false,
     isSniper: true,
   },
@@ -113,90 +107,33 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 
 export const WEAPON_ORDER: WeaponId[] = ['m416', 'akm', 'ump45', 'awm'];
 
-export const ARENA_RADIUS = 58;
 export const MAX_TEAM_SIZE = 4;
 export const MAX_PLAYERS_PER_ROOM = MAX_TEAM_SIZE * 2;
-export const TARGET_TEAM_KILLS_DM = 20;
-export const INITIAL_FOV_DEG = 64;
+export const PLAYER_MAX_HP = 100;
+export const TARGET_TEAM_KILLS = 10;
 
 export interface PlayerState {
   id: string;
   name: string;
   team: TeamId;
   color: string;
+  shirtColor: HsvColor | null;
   isHost: boolean;
   ready: boolean;
   connected: boolean;
   alive: boolean;
   hp: number;
   maxHp: number;
-  armor: number;
-  maxArmor: number;
-  medkits: number;
   kills: number;
   deaths: number;
   damageDealt: number;
-  x: number;
-  z: number;
-  yaw: number;
-  pitch: number;
   weaponId: WeaponId;
-  unlockedWeapons: WeaponId[];
   ammo: Record<WeaponId, number>;
   reserve: Record<WeaponId, number>;
   reloadingUntil: number;
   lastShotAt: number;
   hitFlashUntil: number;
   respawnAt: number;
-  gpsEnabled: boolean;
-  lat: number | null;
-  lng: number | null;
-  survivedSec: number;
-}
-
-export interface TrainingDrone {
-  id: string;
-  label: string;
-  x: number;
-  z: number;
-  y: number;
-  hp: number;
-  maxHp: number;
-  alive: boolean;
-  patrolAngle: number;
-  patrolRadius: number;
-  patrolSpeed: number;
-  baseX: number;
-  baseZ: number;
-  hitFlashUntil: number;
-  lastShotAt: number;
-  respawnAt: number;
-  kind: 'scout' | 'heavy';
-}
-
-export interface LootCrate {
-  id: string;
-  kind: LootKind;
-  x: number;
-  z: number;
-  y: number;
-  falling: boolean;
-  hp: number;
-  maxHp: number;
-  spawnedAt: number;
-}
-
-export interface ZoneState {
-  x: number;
-  z: number;
-  radius: number;
-  targetX: number;
-  targetZ: number;
-  targetRadius: number;
-  phase: number;
-  shrinking: boolean;
-  nextShrinkAt: number;
-  damagePerSec: number;
 }
 
 export interface KillFeedItem {
@@ -205,76 +142,69 @@ export interface KillFeedItem {
   victimName: string;
   weaponName: string;
   headshot: boolean;
-  isZone: boolean;
-  isCrate: boolean;
   timestamp: number;
 }
 
 export interface RoomSnapshot {
   id: string;
   mode: GameMode;
-  arenaTheme: ArenaTheme;
+  detectionMode: DetectionMode;
   phase: RoomPhase;
   hostId: string;
   countdownEndsAt: number;
   matchStartedAt: number;
   matchEndsAt: number;
-  winnerId: string | null;
-  winnerName: string | null;
   winnerTeam: TeamId | null;
+  winnerName: string | null;
   teamScores: Record<TeamId, number>;
-  targetTeamKills: number;
+  targetKills: number;
   serverTime: number;
   players: PlayerState[];
-  drones: TrainingDrone[];
-  crates: LootCrate[];
-  zone: ZoneState;
   killFeed: KillFeedItem[];
-  useGpsPositions: boolean;
 }
 
 export interface ShotVisualEvent {
   shooterId: string;
   shooterName: string;
-  shooterX: number;
-  shooterZ: number;
   weaponId: WeaponId;
   targetHit: boolean;
   headshot: boolean;
   victimId: string | null;
-  victimX: number | null;
-  victimZ: number | null;
+  victimName: string | null;
   damage: number;
-  crateId: string | null;
-  droneId: string | null;
   timestamp: number;
 }
 
 export interface DamageEvent {
   attackerId: string;
   attackerName: string;
-  attackerX: number;
-  attackerZ: number;
+  weaponName: string;
   damage: number;
   headshot: boolean;
-  isZone: boolean;
+  proofDataUrl: string | null;
   timestamp: number;
 }
 
 export type ClientMessage =
-  | { type: 'room:create'; name: string; mode: GameMode; arenaTheme: ArenaTheme; team?: TeamId; sessionId: string }
+  | { type: 'room:create'; name: string; mode: GameMode; detectionMode: DetectionMode; team?: TeamId; sessionId: string }
   | { type: 'room:join'; roomId: string; name: string; team?: TeamId; sessionId: string }
   | { type: 'room:leave' }
   | { type: 'room:ready'; ready: boolean }
   | { type: 'room:team'; team: TeamId }
-  | { type: 'room:settings'; mode?: GameMode; arenaTheme?: ArenaTheme; useGpsPositions?: boolean }
+  | { type: 'room:shirtColor'; shirtColor: HsvColor | null }
+  | { type: 'room:settings'; mode?: GameMode; detectionMode?: DetectionMode }
   | { type: 'room:start' }
   | { type: 'room:rematch' }
-  | { type: 'player:state'; x: number; z: number; yaw: number; pitch: number; gpsEnabled?: boolean; lat?: number | null; lng?: number | null }
   | { type: 'player:weapon'; weaponId: WeaponId }
   | { type: 'player:reload' }
-  | { type: 'player:heal' }
-  | { type: 'player:fire'; yaw: number; pitch: number; weaponId: WeaponId; ads: boolean }
+  | {
+      type: 'player:fire';
+      weaponId: WeaponId;
+      targetId: string | null;
+      headshot: boolean;
+      confidence: number;
+      proofDataUrl?: string | null;
+    }
   | { type: 'ping'; ts: number };
 
 export type ServerMessage =
@@ -283,52 +213,4 @@ export type ServerMessage =
   | { type: 'room:error'; message: string }
   | { type: 'shot:event'; event: ShotVisualEvent }
   | { type: 'damage:received'; event: DamageEvent }
-  | { type: 'heal:done'; hp: number; medkits: number }
-  | { type: 'loot:picked'; kind: LootKind; label: string }
   | { type: 'pong'; ts: number; serverTime: number };
-
-export function normalizeAngleDeg(angle: number): number {
-  let a = angle % 360;
-  if (a < 0) a += 360;
-  return a;
-}
-
-export function angleDiffDeg(target: number, source: number): number {
-  let diff = normalizeAngleDeg(target) - normalizeAngleDeg(source);
-  while (diff > 180) diff -= 360;
-  while (diff < -180) diff += 360;
-  return diff;
-}
-
-/**
- * Bearing in degrees (0 = North / -Z, 90 = East / +X, 180 = South / +Z, 270 = West / -X)
- */
-export function bearingBetween(fromX: number, fromZ: number, toX: number, toZ: number): number {
-  const dx = toX - fromX;
-  const dz = toZ - fromZ;
-  return normalizeAngleDeg((Math.atan2(dx, -dz) * 180) / Math.PI);
-}
-
-export function distanceBetween(ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  return Math.sqrt(dx * dx + dz * dz);
-}
-
-/**
- * Converts a player's GPS coordinates into local arena meters relative to origin.
- */
-export function gpsToLocalMeters(
-  originLat: number,
-  originLng: number,
-  lat: number,
-  lng: number,
-): { x: number; z: number } {
-  const earthRadius = 6371000;
-  const dLat = ((lat - originLat) * Math.PI) / 180;
-  const dLng = ((lng - originLng) * Math.PI) / 180;
-  const avgLat = (((originLat + lat) / 2) * Math.PI) / 180;
-  const x = dLng * Math.cos(avgLat) * earthRadius;
-  const z = -dLat * earthRadius;
-  return { x, z };
-}

@@ -4,8 +4,8 @@
  */
 
 import { useMemo } from 'react';
-import { ArBattleView } from './components/ArBattleView';
 import { LobbyScreen } from './components/LobbyScreen';
+import { RealArBattleView } from './components/RealArBattleView';
 import { ResultModal } from './components/ResultModal';
 import { useCamera } from './hooks/useCamera';
 import { useGameSocket } from './hooks/useGameSocket';
@@ -38,20 +38,16 @@ export default function App() {
   if (inActiveMatch && socket.snapshot && socket.playerId) {
     return (
       <>
-        <ArBattleView
+        <RealArBattleView
           snapshot={socket.snapshot}
           myPlayerId={socket.playerId}
           camera={camera}
           lastShotEvent={socket.lastShotEvent}
           lastDamageEvent={socket.lastDamageEvent}
-          lastLootNotice={socket.lastLootNotice}
-          lastHealAt={socket.lastHealAt}
           pingMs={socket.pingMs}
-          onSendState={socket.sendPlayerState}
-          onFire={socket.fireWeapon}
+          onFireShot={socket.fireShot}
           onSelectWeapon={socket.selectWeapon}
           onReload={socket.reloadWeapon}
-          onHeal={socket.useMedkit}
           onLeave={socket.leaveRoom}
         />
         {socket.snapshot.phase === 'ended' && (
@@ -81,6 +77,7 @@ export default function App() {
       onLeaveRoom={socket.leaveRoom}
       onToggleReady={socket.setReady}
       onSwitchTeam={socket.switchTeam}
+      onSetShirtColor={socket.setShirtColor}
       onUpdateSettings={socket.updateSettings}
       onStartMatch={socket.startMatch}
     />

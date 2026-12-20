@@ -3,15 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { LobbyScreen } from './components/LobbyScreen';
 import { RealArBattleView } from './components/RealArBattleView';
 import { ResultModal } from './components/ResultModal';
 import { useCamera } from './hooks/useCamera';
 import { useGameSocket } from './hooks/useGameSocket';
+import { useP2PRoom } from './hooks/useP2PRoom';
+
+export type TransportMode = 'p2p' | 'online';
 
 export default function App() {
-  const socket = useGameSocket();
+  const [transport, setTransport] = useState<TransportMode>('p2p');
+  const p2p = useP2PRoom();
+  const ws = useGameSocket();
   const camera = useCamera('backdrop');
 
   const initialRoomCode = useMemo(() => {
@@ -23,40 +28,44 @@ export default function App() {
     }
   }, []);
 
+  // Automatically pick whichever transport currently holds an active room
+  const activeTransport: TransportMode = p2p.active ? 'p2p' : ws.snapshot ? 'online' : transport;
+  const activeRoom = activeTransport === 'p2p' ? p2p : ws;
+
   const inActiveMatch = Boolean(
-    socket.snapshot &&
-      socket.playerId &&
-      (socket.snapshot.phase === 'countdown' ||
-        socket.snapshot.phase === 'playing' ||
-        socket.snapshot.phase === 'ended'),
+    activeRoom.snapshot &&
+      activeRoom.playerId &&
+      (activeRoom.snapshot.phase === 'countdown' ||
+        activeRoom.snapshot.phase === 'playing' ||
+        activeRoom.snapshot.phase === 'ended'),
   );
 
   const isHost = Boolean(
-    socket.snapshot && socket.playerId && socket.snapshot.hostId === socket.playerId,
+    activeRoom.snapshot && activeRoom.playerId && activeRoom.snapshot.hostId === activeRoom.playerId,
   );
 
-  if (inActiveMatch && socket.snapshot && socket.playerId) {
+  if (inActiveMatch && activeRoom.snapshot && activeRoom.playerId) {
     return (
       <>
         <RealArBattleView
-          snapshot={socket.snapshot}
-          myPlayerId={socket.playerId}
+          snapshot={activeRoom.snapshot}
+          myPlayerId={activeRoom.playerId}
           camera={camera}
-          lastShotEvent={socket.lastShotEvent}
-          lastDamageEvent={socket.lastDamageEvent}
-          pingMs={socket.pingMs}
-          onFireShot={socket.fireShot}
-          onSelectWeapon={socket.selectWeapon}
-          onReload={socket.reloadWeapon}
-          onLeave={socket.leaveRoom}
+          lastShotEvent={activeRoom.lastShotEvent}
+          lastDamageEvent={activeRoom.lastDamageEvent}
+          pingMs={activeTransport === 'p2p' ? 2 : ws.pingMs}
+          onFireShot={activeRoom.fireShot}
+          onSelectWeapon={activeRoom.selectWeapon}
+          onReload={activeRoom.reloadWeapon}
+          onLeave={activeRoom.leaveRoom}
         />
-        {socket.snapshot.phase === 'ended' && (
+        {activeRoom.snapshot.phase === 'ended' && (
           <ResultModal
-            snapshot={socket.snapshot}
-            myPlayerId={socket.playerId}
+            snapshot={activeRoom.snapshot}
+            myPlayerId={activeRoom.playerId}
             isHost={isHost}
-            onRematch={socket.rematch}
-            onLeave={socket.leaveRoom}
+            onRematch={activeRoom.rematch}
+            onLeave={activeRoom.leaveRoom}
           />
         )}
       </>
@@ -65,21 +74,24 @@ export default function App() {
 
   return (
     <LobbyScreen
-      connected={socket.connected}
-      snapshot={socket.snapshot}
-      myPlayerId={socket.playerId}
-      error={socket.error}
+      transport={activeTransport}
+      onChangeTransport={setTransport}
+      serverConnected={ws.connected}
+      p2p={p2p}
+      snapshot={activeRoom.snapshot}
+      myPlayerId={activeRoom.playerId}
+      error={activeRoom.error}
       camera={camera}
       initialRoomCode={initialRoomCode}
-      onClearError={socket.clearError}
-      onCreateRoom={socket.createRoom}
-      onJoinRoom={socket.joinRoom}
-      onLeaveRoom={socket.leaveRoom}
-      onToggleReady={socket.setReady}
-      onSwitchTeam={socket.switchTeam}
-      onSetShirtColor={socket.setShirtColor}
-      onUpdateSettings={socket.updateSettings}
-      onStartMatch={socket.startMatch}
+      onClearError={activeRoom.clearError}
+      onCreateOnlineRoom={ws.createRoom}
+      onJoinOnlineRoom={ws.joinRoom}
+      onLeaveRoom={activeRoom.leaveRoom}
+      onToggleReady={activeRoom.setReady}
+      onSwitchTeam={activeRoom.switchTeam}
+      onSetShirtColor={activeRoom.setShirtColor}
+      onUpdateSettings={activeRoom.updateSettings}
+      onStartMatch={activeRoom.startMatch}
     />
   );
 }

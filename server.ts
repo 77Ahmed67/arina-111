@@ -749,8 +749,38 @@ async function bootstrap(): Promise<void> {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // Vite 8's /@vite/client opens an HMR WebSocket unconditionally even when
+    // hmr/ws are disabled, which fails inside reverse-proxied middlewareMode.
+    // Strip only the unconditional transport.connect(...) call while keeping
+    // style injection exports (updateStyle, removeStyle, createHotContext) intact.
+    app.get('/@vite/client', async (req, res, next) => {
+      try {
+        const result = await vite.transformRequest(req.originalUrl || '/@vite/client');
+        if (!result) return next();
+        const patched = result.code
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR WebSocket disabled in middlewareMode */',
+          )
+          .replace(
+            'else throw new SendBeforeConnectError("send was called before connect");',
+            'else return;',
+          )
+          .replace(
+            'else throw new SendBeforeConnectError("invoke was called before connect");',
+            'else return;',
+          );
+        res.status(200).set({
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        });
+        res.end(patched);
+      } catch {
+        next();
+      }
     });
     app.use(vite.middlewares);
   } else {

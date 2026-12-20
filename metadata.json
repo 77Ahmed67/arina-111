@@ -1,0 +1,6 @@
+{
+  "name": "ساحة AR — معركة الواقع المعزز",
+  "description": "لعبة باتل رويال جماعية بالواقع المعزز تلعبها مع أصحابك مباشرة عبر الكاميرا. أنشئ غرفة، شارك الكود، افتح الكاميرا ونافس للبقاء الأخير داخل المنطقة الآمنة.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

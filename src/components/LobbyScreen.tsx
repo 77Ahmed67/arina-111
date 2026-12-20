@@ -37,6 +37,7 @@ interface LobbyScreenProps {
   transport: TransportMode;
   onChangeTransport: (t: TransportMode) => void;
   serverConnected: boolean;
+  autoJoining?: boolean;
   p2p: P2PRoomState;
   snapshot: RoomSnapshot | null;
   myPlayerId: string | null;
@@ -68,6 +69,7 @@ export function LobbyScreen({
   transport,
   onChangeTransport,
   serverConnected,
+  autoJoining = false,
   p2p,
   snapshot,
   myPlayerId,
@@ -376,6 +378,13 @@ export function LobbyScreen({
       </header>
 
       <main className="relative z-10 mx-auto max-w-6xl px-5 pb-14 pt-4 sm:px-8 sm:pt-8">
+        {autoJoining && !snapshot && (
+          <div className="mb-5 flex items-center justify-center gap-3 rounded-xl border border-emerald-400/40 bg-emerald-950/75 px-4 py-3.5 text-sm font-bold text-emerald-100 backdrop-blur-md">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-ping" />
+            <span>جاري الدخول الفوري لغرفة صاحبك ({initialRoomCode})...</span>
+          </div>
+        )}
+
         {(error || p2p.error) && (
           <div className="mb-5 flex items-center justify-between gap-4 rounded-xl border border-red-500/40 bg-red-950/70 px-4 py-3 text-sm text-red-100 backdrop-blur-md">
             <span>{error || p2p.error}</span>

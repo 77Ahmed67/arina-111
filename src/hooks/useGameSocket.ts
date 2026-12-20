@@ -8,6 +8,7 @@ import type {
   RoomSnapshot,
   ServerMessage,
   ShotVisualEvent,
+  TeamId,
   WeaponId,
 } from '../shared/types';
 
@@ -36,10 +37,11 @@ export interface GameSocketState {
   lastLootNotice: { id: number; kind: LootKind; label: string } | null;
   lastHealAt: number;
   clearError: () => void;
-  createRoom: (name: string, mode: GameMode, arenaTheme: ArenaTheme) => void;
-  joinRoom: (roomId: string, name: string) => void;
+  createRoom: (name: string, mode: GameMode, arenaTheme: ArenaTheme, team?: TeamId) => void;
+  joinRoom: (roomId: string, name: string, team?: TeamId) => void;
   leaveRoom: () => void;
   setReady: (ready: boolean) => void;
+  switchTeam: (team: TeamId) => void;
   updateSettings: (settings: { mode?: GameMode; arenaTheme?: ArenaTheme; useGpsPositions?: boolean }) => void;
   startMatch: () => void;
   rematch: () => void;
@@ -178,14 +180,14 @@ export function useGameSocket(): GameSocketState {
     lastHealAt,
     clearError: useCallback(() => setError(null), []),
     createRoom: useCallback(
-      (name: string, mode: GameMode, arenaTheme: ArenaTheme) => {
-        sendRaw({ type: 'room:create', name, mode, arenaTheme, sessionId: sessionIdRef.current });
+      (name: string, mode: GameMode, arenaTheme: ArenaTheme, team?: TeamId) => {
+        sendRaw({ type: 'room:create', name, mode, arenaTheme, team, sessionId: sessionIdRef.current });
       },
       [sendRaw],
     ),
     joinRoom: useCallback(
-      (targetRoomId: string, name: string) => {
-        sendRaw({ type: 'room:join', roomId: targetRoomId, name, sessionId: sessionIdRef.current });
+      (targetRoomId: string, name: string, team?: TeamId) => {
+        sendRaw({ type: 'room:join', roomId: targetRoomId, name, team, sessionId: sessionIdRef.current });
       },
       [sendRaw],
     ),
@@ -196,6 +198,7 @@ export function useGameSocket(): GameSocketState {
       setSnapshot(null);
     }, [sendRaw]),
     setReady: useCallback((ready: boolean) => sendRaw({ type: 'room:ready', ready }), [sendRaw]),
+    switchTeam: useCallback((team: TeamId) => sendRaw({ type: 'room:team', team }), [sendRaw]),
     updateSettings: useCallback(
       (settings: { mode?: GameMode; arenaTheme?: ArenaTheme; useGpsPositions?: boolean }) =>
         sendRaw({ type: 'room:settings', ...settings }),

@@ -175,6 +175,16 @@ export function ArBattleView({
     }
   }, [snapshot.phase, me?.id]);
 
+  // Auto-attempt rear AR camera when entering a match if not already active
+  const autoCamTriedRef = useRef(false);
+  useEffect(() => {
+    if (autoCamTriedRef.current) return;
+    autoCamTriedRef.current = true;
+    if (!camera.streamActive && !camera.error && camera.mode === 'backdrop') {
+      void camera.setCameraMode('environment');
+    }
+  }, []);
+
   // Clock tick for countdown, reload bar, and match timer
   useEffect(() => {
     const id = window.setInterval(() => setNowTs(Date.now()), 120);
@@ -666,8 +676,10 @@ export function ArBattleView({
               ctx.fillStyle = '#fed7aa';
               ctx.fillText(`${dr.label} · ${Math.round(dist)}م`, 0, -26 * s - 22);
             } else {
-              // Real human opponent operator silhouette
+              // Real human player: Ally vs Enemy visual distinction
               const pl = item.data;
+              const isTeammate = currMe ? pl.team === currMe.team : false;
+              const accentColor = isTeammate ? '#34d399' : '#ef4444';
               const s = Math.max(0.42, Math.min(2.3, pxScale * 1.15));
               const flashing = pl.hitFlashUntil > nowMs;
               const bob = Math.sin(nowMs * 0.005 + pl.x) * 2.5 * s;
@@ -679,8 +691,8 @@ export function ArBattleView({
               ctx.fillRect(3 * s, 26 * s, 10 * s, 34 * s);
 
               // Tactical Vest / Torso
-              ctx.fillStyle = flashing ? '#ffffff' : '#334155';
-              ctx.strokeStyle = pl.color;
+              ctx.fillStyle = flashing ? '#ffffff' : isTeammate ? '#1e3a5f' : '#3b1d24';
+              ctx.strokeStyle = accentColor;
               ctx.lineWidth = 2 * s;
               ctx.beginPath();
               ctx.roundRect(-18 * s, -16 * s, 36 * s, 44 * s, 6 * s);
@@ -696,18 +708,18 @@ export function ArBattleView({
               ctx.beginPath();
               ctx.arc(0, -30 * s, 13 * s, 0, Math.PI * 2);
               ctx.fill();
-              ctx.strokeStyle = pl.color;
+              ctx.strokeStyle = accentColor;
               ctx.lineWidth = 1.6 * s;
               ctx.stroke();
               // Visor goggles
-              ctx.fillStyle = '#f59e0b';
+              ctx.fillStyle = isTeammate ? '#38bdf8' : '#f59e0b';
               ctx.fillRect(-9 * s, -32 * s, 18 * s, 5.5 * s);
 
               // Rifle silhouette across torso
               ctx.fillStyle = '#0b0f14';
               ctx.fillRect(-4 * s, 0, 28 * s, 5 * s);
 
-              // Enemy muzzle flash when shooting
+              // Muzzle flash when shooting
               if (nowMs - pl.lastShotAt < 130) {
                 ctx.fillStyle = 'rgba(251, 191, 36, 0.9)';
                 ctx.beginPath();
@@ -719,7 +731,7 @@ export function ArBattleView({
               const bw = 58;
               ctx.fillStyle = 'rgba(12,16,21,0.78)';
               ctx.fillRect(-bw / 2, -52 * s - 14, bw, 6);
-              ctx.fillStyle = '#ef4444';
+              ctx.fillStyle = isTeammate ? '#34d399' : '#ef4444';
               ctx.fillRect(-bw / 2, -52 * s - 14, bw * (pl.hp / pl.maxHp), 6);
               if (pl.armor > 0) {
                 ctx.fillStyle = '#38bdf8';
@@ -727,10 +739,11 @@ export function ArBattleView({
               }
               ctx.font = '700 12px Cairo, sans-serif';
               ctx.textAlign = 'center';
-              ctx.fillStyle = '#f8fafc';
+              ctx.fillStyle = isTeammate ? '#a7f3d0' : '#fecaca';
               ctx.shadowColor = 'rgba(0,0,0,0.9)';
               ctx.shadowBlur = 4;
-              ctx.fillText(`${pl.name} · ${Math.round(dist)}م`, 0, -52 * s - 25);
+              const prefix = isTeammate ? 'حليف · ' : '';
+              ctx.fillText(`${prefix}${pl.name} · ${Math.round(dist)}م`, 0, -52 * s - 25);
               ctx.shadowBlur = 0;
             }
             ctx.restore();
@@ -885,7 +898,8 @@ export function ArBattleView({
 
   const activeWeapon = WEAPONS[me.weaponId];
   const isReloading = me.reloadingUntil > nowTs;
-  const aliveCount = snapshot.players.filter((p) => p.alive).length;
+  const alphaAlive = snapshot.players.filter((p) => p.team === 'alpha' && p.alive).length;
+  const bravoAlive = snapshot.players.filter((p) => p.team === 'bravo' && p.alive).length;
   const countdownSec = Math.max(0, Math.ceil((snapshot.countdownEndsAt - nowTs) / 1000));
   const matchSecLeft = Math.max(0, Math.ceil((snapshot.matchEndsAt - nowTs) / 1000));
   const respawnSec = Math.max(0, Math.ceil((me.respawnAt - nowTs) / 1000));
@@ -1057,7 +1071,7 @@ export function ArBattleView({
             })}
             {/* Enemy firing pings on compass */}
             {snapshot.players
-              .filter((p) => p.id !== myPlayerId && p.alive && nowTs - p.lastShotAt < 2600)
+              .filter((p) => p.id !== myPlayerId && p.team !== me.team && p.alive && nowTs - p.lastShotAt < 2600)
               .map((p) => {
                 const brg = bearingBetween(me.x, me.z, p.x, p.z);
                 const rel = angleDiffDeg(brg, displayYaw);
@@ -1086,12 +1100,22 @@ export function ArBattleView({
             })}
           </div>
 
-          <div className="flex items-center gap-3 text-xs font-semibold text-white/95 drop-shadow">
-            <span>أحياء <strong className="font-mono-num text-amber-400">{aliveCount}</strong></span>
-            <span aria-hidden="true" className="text-white/40">·</span>
-            <span>قتلاتك <strong className="font-mono-num text-white">{me.kills}</strong></span>
-            <span aria-hidden="true" className="text-white/40">·</span>
-            <span className="font-mono-num text-slate-300">{pingMs || 24}ms</span>
+          <div className="flex items-center gap-3 rounded-lg bg-[#0c1015]/75 px-3 py-1 text-xs font-bold text-white/95 backdrop-blur-md border border-white/10">
+            <span className="flex items-center gap-1.5 text-sky-300">
+              <span>الأزرق</span>
+              <span className="font-mono-num text-sm text-white">
+                {snapshot.mode === 'br' ? alphaAlive : snapshot.teamScores.alpha}
+              </span>
+            </span>
+            <span aria-hidden="true" className="text-white/30">ضد</span>
+            <span className="flex items-center gap-1.5 text-red-300">
+              <span className="font-mono-num text-sm text-white">
+                {snapshot.mode === 'br' ? bravoAlive : snapshot.teamScores.bravo}
+              </span>
+              <span>الأحمر</span>
+            </span>
+            <span aria-hidden="true" className="text-white/30">·</span>
+            <span className="font-mono-num text-[11px] text-slate-300">{pingMs || 24}ms</span>
           </div>
 
           {/* Kill feed */}

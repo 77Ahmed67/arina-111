@@ -114,22 +114,23 @@ export function MiniRadar({ me, players, drones, crates, zone, yaw, isBrMode }: 
               );
             })}
 
-          {/* Other real players */}
+          {/* Other real players: Teammates vs Opponents */}
           {players
             .filter((pl) => pl.id !== me.id && pl.alive)
             .map((pl) => {
               const p = toRadar(pl.x, pl.z);
+              const isTeammate = pl.team === me.team;
               const recentlyFired = Date.now() - pl.lastShotAt < 2500;
               return (
                 <g key={pl.id}>
-                  {recentlyFired && (
+                  {!isTeammate && recentlyFired && (
                     <circle cx={p.x} cy={p.y} r={6} fill="rgba(239,68,68,0.28)" />
                   )}
                   <circle
                     cx={p.x}
                     cy={p.y}
-                    r={3.4}
-                    fill={recentlyFired ? '#ef4444' : pl.color}
+                    r={isTeammate ? 3.5 : 3.2}
+                    fill={isTeammate ? '#34d399' : '#ef4444'}
                     stroke="#0c1015"
                     strokeWidth="1"
                   />

@@ -1,5 +1,5 @@
 import { RotateCcw, Trophy, LogOut, Skull } from 'lucide-react';
-import type { RoomSnapshot } from '../shared/types';
+import { TEAMS, type RoomSnapshot, type TeamId } from '../shared/types';
 
 interface ResultModalProps {
   snapshot: RoomSnapshot;
@@ -10,69 +10,81 @@ interface ResultModalProps {
 }
 
 export function ResultModal({ snapshot, myPlayerId, isHost, onRematch, onLeave }: ResultModalProps) {
-  const isWinner = snapshot.winnerId === myPlayerId;
-  const leaderboard = [...snapshot.players].sort((a, b) => {
-    if (a.id === snapshot.winnerId) return -1;
-    if (b.id === snapshot.winnerId) return 1;
-    return b.kills - a.kills || b.damageDealt - a.damageDealt;
-  });
+  const me = snapshot.players.find((p) => p.id === myPlayerId);
+  const myTeamWon = Boolean(me && snapshot.winnerTeam && me.team === snapshot.winnerTeam);
+  const isDraw = snapshot.winnerTeam === null;
+
+  const renderTeamTable = (teamId: TeamId) => {
+    const team = TEAMS[teamId];
+    const members = snapshot.players
+      .filter((p) => p.team === teamId)
+      .sort((a, b) => b.kills - a.kills || b.damageDealt - a.damageDealt);
+    if (members.length === 0) return null;
+
+    return (
+      <div className="overflow-hidden rounded-xl border border-white/10 bg-black/25">
+        <div className="flex items-center justify-between border-b border-white/10 px-4 py-2 text-xs font-bold">
+          <span className="flex items-center gap-2 text-white">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: team.color }} />
+            <span>{team.name}</span>
+          </span>
+          <span className="font-mono-num text-slate-300">
+            {snapshot.teamScores[teamId]} قتلة
+          </span>
+        </div>
+        <div className="divide-y divide-white/5">
+          {members.map((p) => (
+            <div
+              key={p.id}
+              className={`grid grid-cols-12 items-center px-4 py-2.5 text-sm ${
+                p.id === myPlayerId ? 'bg-amber-500/10 text-white' : 'text-slate-200'
+              }`}
+            >
+              <div className="col-span-6 flex items-center gap-2 truncate">
+                <span className="truncate font-semibold">{p.name}</span>
+                {p.id === myPlayerId && <span className="text-[11px] text-amber-400">(أنت)</span>}
+              </div>
+              <span className="font-mono-num col-span-3 text-center font-bold text-amber-300">
+                {p.kills}
+              </span>
+              <span className="font-mono-num col-span-3 text-center text-slate-300">
+                {p.damageDealt}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-      <div className="w-full max-w-xl rounded-2xl border border-white/10 bg-[#121820]/95 p-6 shadow-2xl">
-        <div className="flex flex-col items-center text-center mb-6">
+      <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-[#121820]/95 p-6 shadow-2xl">
+        <div className="flex flex-col items-center text-center mb-5">
           <div
             className={`mb-3 flex h-14 w-14 items-center justify-center rounded-2xl ${
-              isWinner ? 'bg-amber-500/20 text-amber-400' : 'bg-red-500/15 text-red-400'
+              myTeamWon ? 'bg-amber-500/20 text-amber-400' : 'bg-red-500/15 text-red-400'
             }`}
           >
-            {isWinner ? <Trophy className="h-7 w-7" /> : <Skull className="h-7 w-7" />}
+            {myTeamWon ? <Trophy className="h-7 w-7" /> : <Skull className="h-7 w-7" />}
           </div>
           <h2 className="font-display text-3xl font-bold text-white">
-            {isWinner ? 'النصر لك' : 'انتهت الجولة'}
+            {isDraw ? 'تعادل بين الفريقين' : myTeamWon ? 'انتصر فريقك!' : 'خسر فريقك هذه الجولة'}
           </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            {snapshot.winnerName
-              ? `الناجي الأخير: ${snapshot.winnerName}`
-              : 'لم يبق أي مقاتل على قيد الحياة'}
-          </p>
+          <div className="mt-2 flex items-center gap-4 text-sm font-bold">
+            <span className="text-sky-400">
+              الأزرق: <span className="font-mono-num">{snapshot.teamScores.alpha}</span>
+            </span>
+            <span className="text-slate-500">ضد</span>
+            <span className="text-red-400">
+              الأحمر: <span className="font-mono-num">{snapshot.teamScores.bravo}</span>
+            </span>
+          </div>
         </div>
 
-        <div className="mb-6 overflow-hidden rounded-xl border border-white/10 bg-black/25">
-          <div className="grid grid-cols-12 border-b border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-400">
-            <span className="col-span-1">#</span>
-            <span className="col-span-5">المقاتل</span>
-            <span className="col-span-3 text-center">قتلات</span>
-            <span className="col-span-3 text-center">ضرر</span>
-          </div>
-          <div className="max-h-60 overflow-y-auto divide-y divide-white/5">
-            {leaderboard.map((p, idx) => (
-              <div
-                key={p.id}
-                className={`grid grid-cols-12 items-center px-4 py-3 text-sm ${
-                  p.id === myPlayerId ? 'bg-amber-500/10 text-white' : 'text-slate-200'
-                }`}
-              >
-                <span className="font-mono-num col-span-1 text-xs text-slate-400">{idx + 1}</span>
-                <div className="col-span-5 flex items-center gap-2 truncate">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: p.color }}
-                  />
-                  <span className="truncate font-semibold">{p.name}</span>
-                  {p.id === myPlayerId && (
-                    <span className="text-[11px] text-amber-400">(أنت)</span>
-                  )}
-                </div>
-                <span className="font-mono-num col-span-3 text-center font-bold text-amber-300">
-                  {p.kills}
-                </span>
-                <span className="font-mono-num col-span-3 text-center text-slate-300">
-                  {p.damageDealt}
-                </span>
-              </div>
-            ))}
-          </div>
+        <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 max-h-64 overflow-y-auto">
+          {renderTeamTable('alpha')}
+          {renderTeamTable('bravo')}
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3">

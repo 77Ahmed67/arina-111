@@ -1,8 +1,31 @@
 export type GameMode = 'br' | 'dm' | 'training';
+export type TeamId = 'alpha' | 'bravo';
 export type ArenaTheme = 'desert' | 'urban';
 export type RoomPhase = 'lobby' | 'countdown' | 'playing' | 'ended';
 export type WeaponId = 'm416' | 'akm' | 'awm' | 'ump45';
 export type LootKind = 'medkit' | 'armor' | 'awm' | 'ammo';
+
+export interface TeamDef {
+  id: TeamId;
+  name: string;
+  shortName: string;
+  color: string;
+}
+
+export const TEAMS: Record<TeamId, TeamDef> = {
+  alpha: {
+    id: 'alpha',
+    name: 'الفريق الأزرق',
+    shortName: 'الأزرق',
+    color: '#38bdf8',
+  },
+  bravo: {
+    id: 'bravo',
+    name: 'الفريق الأحمر',
+    shortName: 'الأحمر',
+    color: '#ef4444',
+  },
+};
 
 export interface WeaponDef {
   id: WeaponId;
@@ -91,12 +114,15 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 export const WEAPON_ORDER: WeaponId[] = ['m416', 'akm', 'ump45', 'awm'];
 
 export const ARENA_RADIUS = 58;
-export const MAX_PLAYERS_PER_ROOM = 12;
+export const MAX_TEAM_SIZE = 4;
+export const MAX_PLAYERS_PER_ROOM = MAX_TEAM_SIZE * 2;
+export const TARGET_TEAM_KILLS_DM = 20;
 export const INITIAL_FOV_DEG = 64;
 
 export interface PlayerState {
   id: string;
   name: string;
+  team: TeamId;
   color: string;
   isHost: boolean;
   ready: boolean;
@@ -195,6 +221,9 @@ export interface RoomSnapshot {
   matchEndsAt: number;
   winnerId: string | null;
   winnerName: string | null;
+  winnerTeam: TeamId | null;
+  teamScores: Record<TeamId, number>;
+  targetTeamKills: number;
   serverTime: number;
   players: PlayerState[];
   drones: TrainingDrone[];
@@ -233,10 +262,11 @@ export interface DamageEvent {
 }
 
 export type ClientMessage =
-  | { type: 'room:create'; name: string; mode: GameMode; arenaTheme: ArenaTheme; sessionId: string }
-  | { type: 'room:join'; roomId: string; name: string; sessionId: string }
+  | { type: 'room:create'; name: string; mode: GameMode; arenaTheme: ArenaTheme; team?: TeamId; sessionId: string }
+  | { type: 'room:join'; roomId: string; name: string; team?: TeamId; sessionId: string }
   | { type: 'room:leave' }
   | { type: 'room:ready'; ready: boolean }
+  | { type: 'room:team'; team: TeamId }
   | { type: 'room:settings'; mode?: GameMode; arenaTheme?: ArenaTheme; useGpsPositions?: boolean }
   | { type: 'room:start' }
   | { type: 'room:rematch' }

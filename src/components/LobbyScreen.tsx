@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Bluetooth,
   Camera,
   Check,
   Copy,
@@ -10,9 +11,10 @@ import {
   Users,
   VideoOff,
 } from 'lucide-react';
-import type { ArenaTheme, GameMode, RoomSnapshot } from '../shared/types';
+import { MAX_TEAM_SIZE, TEAMS, type ArenaTheme, type GameMode, type RoomSnapshot, type TeamId } from '../shared/types';
 import type { CameraState } from '../hooks/useCamera';
 import { ASSETS } from '../lib/assets';
+import { NearbyPairing } from './NearbyPairing';
 
 interface LobbyScreenProps {
   connected: boolean;
@@ -22,18 +24,19 @@ interface LobbyScreenProps {
   camera: CameraState;
   initialRoomCode: string;
   onClearError: () => void;
-  onCreateRoom: (name: string, mode: GameMode, arenaTheme: ArenaTheme) => void;
-  onJoinRoom: (roomId: string, name: string) => void;
+  onCreateRoom: (name: string, mode: GameMode, arenaTheme: ArenaTheme, team?: TeamId) => void;
+  onJoinRoom: (roomId: string, name: string, team?: TeamId) => void;
   onLeaveRoom: () => void;
   onToggleReady: (ready: boolean) => void;
+  onSwitchTeam: (team: TeamId) => void;
   onUpdateSettings: (settings: { mode?: GameMode; arenaTheme?: ArenaTheme; useGpsPositions?: boolean }) => void;
   onStartMatch: () => void;
 }
 
 const MODE_LABELS: Record<GameMode, { title: string; desc: string }> = {
-  br: { title: 'باتل رويال', desc: 'آخر صامد يفوز مع انكماش المنطقة الزرقاء' },
-  dm: { title: 'قتال سريع', desc: 'جولة 3 دقائق مع عودة فورية للقتال' },
-  training: { title: 'تدريب فردي', desc: 'جرّب الكاميرا والتصويب ضد أهداف تدريبية' },
+  br: { title: 'فرق باتل رويال', desc: 'تيمين (1–4 لكل تيم) · آخر فريق صامد يفوز مع الزون الأزرق' },
+  dm: { title: 'قتال فرق سريع', desc: 'تيمين (1–4 لكل تيم) · أول فريق يصل لـ 20 قتلة يفوز' },
+  training: { title: 'تدريب فردي', desc: 'افتح الكاميرا وجرّب التصويب ضد أهداف تدريبية' },
 };
 
 export function LobbyScreen({
@@ -48,6 +51,7 @@ export function LobbyScreen({
   onJoinRoom,
   onLeaveRoom,
   onToggleReady,
+  onSwitchTeam,
   onUpdateSettings,
   onStartMatch,
 }: LobbyScreenProps) {
@@ -60,6 +64,7 @@ export function LobbyScreen({
   });
   const [joinCode, setJoinCode] = useState(initialRoomCode);
   const [mode, setMode] = useState<GameMode>('br');
+  const [preferredTeam, setPreferredTeam] = useState<TeamId>('alpha');
   const [arenaTheme, setArenaTheme] = useState<ArenaTheme>('desert');
   const [copied, setCopied] = useState(false);
 
@@ -81,6 +86,9 @@ export function LobbyScreen({
   const me = snapshot?.players.find((p) => p.id === myPlayerId);
   const isHost = Boolean(me && snapshot && snapshot.hostId === me.id);
 
+  const alphaPlayers = snapshot ? snapshot.players.filter((p) => p.team === 'alpha') : [];
+  const bravoPlayers = snapshot ? snapshot.players.filter((p) => p.team === 'bravo') : [];
+
   const handleCopyInvite = async () => {
     if (!snapshot) return;
     const url = `${window.location.origin}/?room=${snapshot.id}`;
@@ -93,19 +101,107 @@ export function LobbyScreen({
     }
   };
 
-  const handleStartWithCamera = async (action: () => void) => {
-    if (!camera.streamActive && camera.mode === 'backdrop') {
-      // Keep user choice if they already toggled camera on; don't force block start
-    }
-    action();
-  };
-
   const togglePreviewCamera = () => {
     if (camera.streamActive) {
       void camera.setCameraMode('backdrop');
     } else {
       void camera.setCameraMode('environment');
     }
+  };
+
+  const handleStartWithCamera = () => {
+    if (!camera.streamActive) {
+      void camera.setCameraMode('environment');
+    }
+    onStartMatch();
+  };
+
+  const renderTeamColumn = (teamId: TeamId, teamPlayers: typeof alphaPlayers) => {
+    const team = TEAMS[teamId];
+    const isMyTeam = me?.team === teamId;
+    const isFull = teamPlayers.length >= MAX_TEAM_SIZE;
+
+    return (
+      <div
+        className={`rounded-2xl border p-4 transition-colors ${
+          isMyTeam
+            ? teamId === 'alpha'
+              ? 'border-sky-400/55 bg-sky-950/35'
+              : 'border-red-400/55 bg-red-950/35'
+            : 'border-white/10 bg-black/25'
+        }`}
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="h-3 w-3 rounded-full" style={{ backgroundColor: team.color }} />
+            <h3 className="font-display text-lg font-bold text-white">{team.name}</h3>
+          </div>
+          <span className="font-mono-num text-xs font-bold text-slate-300">
+            {teamPlayers.length} / {MAX_TEAM_SIZE}
+          </span>
+        </div>
+
+        <div className="space-y-2 min-h-[172px]">
+          {teamPlayers.map((player) => (
+            <div
+              key={player.id}
+              className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0c1015]/65 px-3 py-2.5"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={ASSETS.operatorAvatar}
+                  alt={player.name}
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-9 rounded-full object-cover border-2 shrink-0"
+                  style={{ borderColor: team.color }}
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-bold text-white">{player.name}</span>
+                    {player.isHost && <Crown className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    {player.id === myPlayerId ? 'أنت' : player.connected ? 'متصل' : 'انقطع مؤقتاً'}
+                  </span>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] font-bold shrink-0 ${
+                  player.ready || player.isHost ? 'text-emerald-400' : 'text-slate-400'
+                }`}
+              >
+                {player.isHost ? 'مضيف' : player.ready ? 'جاهز' : 'ينتظر'}
+              </span>
+            </div>
+          ))}
+
+          {Array.from({ length: Math.max(0, MAX_TEAM_SIZE - teamPlayers.length) }).map((_, i) => (
+            <div
+              key={`empty-${teamId}-${i}`}
+              className="flex items-center justify-center rounded-xl border border-dashed border-white/10 py-3 text-xs text-slate-500"
+            >
+              مكان متاح ({teamPlayers.length + i + 1})
+            </div>
+          ))}
+        </div>
+
+        <button
+          disabled={isMyTeam || isFull}
+          onClick={() => onSwitchTeam(teamId)}
+          className={`mt-3 w-full min-h-[42px] rounded-xl text-xs font-bold transition-colors ${
+            isMyTeam
+              ? 'bg-white/10 text-slate-200 cursor-default'
+              : isFull
+              ? 'bg-white/5 text-slate-500 cursor-not-allowed'
+              : teamId === 'alpha'
+              ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+              : 'bg-red-500 text-white hover:bg-red-400'
+          }`}
+        >
+          {isMyTeam ? 'أنت في هذا الفريق' : isFull ? 'الفريق مكتمل (4/4)' : `انضم إلى ${team.name}`}
+        </button>
+      </div>
+    );
   };
 
   return (
@@ -140,7 +236,7 @@ export function LobbyScreen({
 
         <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-300">
           <a href="#play-panel" className="transition-colors hover:text-white whitespace-nowrap shrink-0">
-            العب الآن
+            غرف الفرق
           </a>
           <a href="#features" className="transition-colors hover:text-white whitespace-nowrap shrink-0">
             المزايا
@@ -168,7 +264,7 @@ export function LobbyScreen({
         </button>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-6xl px-5 pb-14 pt-6 sm:px-8 sm:pt-10">
+      <main className="relative z-10 mx-auto max-w-6xl px-5 pb-14 pt-5 sm:px-8 sm:pt-8">
         {error && (
           <div className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-red-500/40 bg-red-950/70 px-4 py-3 text-sm text-red-100 backdrop-blur-md">
             <span>{error}</span>
@@ -184,16 +280,22 @@ export function LobbyScreen({
           </div>
         )}
 
-        {/* Waiting Room Lobby View */}
+        {/* Waiting Room Lobby View: 2 Teams (1-4 Players Each) + QR / Bluetooth Helper */}
         {snapshot && snapshot.phase === 'lobby' ? (
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-start">
-            <section className="lg:col-span-7 rounded-2xl border border-white/10 bg-[#121820]/85 p-6 backdrop-blur-md">
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-white/10 bg-[#121820]/85 p-5 sm:p-6 backdrop-blur-md">
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
                 <div>
-                  <p className="text-xs font-semibold text-slate-400">رمز الغرفة لمشاركته مع أصحابك</p>
-                  <p className="font-mono-num mt-1 text-4xl font-bold tracking-[0.22em] text-amber-400">
-                    {snapshot.id}
-                  </p>
+                  <p className="text-xs font-semibold text-slate-400">غرفة فريقين (من 1 لـ 4 لاعبين لكل فريق)</p>
+                  <div className="mt-1 flex items-center gap-3">
+                    <span className="font-mono-num text-4xl font-bold tracking-[0.22em] text-amber-400">
+                      {snapshot.id}
+                    </span>
+                    <span className="text-xs text-slate-400 flex items-center gap-1">
+                      <Users className="h-3.5 w-3.5" />
+                      {snapshot.players.length}/8
+                    </span>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -213,119 +315,91 @@ export function LobbyScreen({
                 </div>
               </div>
 
-              <div className="mt-5 flex items-center justify-between">
-                <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
-                  <Users className="h-5 w-5 text-amber-400" />
-                  <span>اللاعبون المتصلون</span>
-                </h2>
-                <span className="font-mono-num text-xs text-slate-400">
-                  {snapshot.players.length} / 12
-                </span>
+              {/* Two Teams Grid: Alpha (Blue) vs Bravo (Red) */}
+              <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2">
+                {renderTeamColumn('alpha', alphaPlayers)}
+                {renderTeamColumn('bravo', bravoPlayers)}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+              {/* Nearby Bluetooth & QR Pairing Panel */}
+              <div className="lg:col-span-7">
+                <NearbyPairing roomId={snapshot.id} />
               </div>
 
-              <div className="mt-4 divide-y divide-white/5 rounded-xl border border-white/10 bg-black/25">
-                {snapshot.players.map((player) => (
-                  <div key={player.id} className="flex items-center justify-between px-4 py-3.5">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={ASSETS.operatorAvatar}
-                        alt={player.name}
-                        referrerPolicy="no-referrer"
-                        className="h-10 w-10 rounded-full object-cover border-2"
-                        style={{ borderColor: player.color }}
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate font-bold text-white">{player.name}</span>
-                          {player.isHost && <Crown className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
-                        </div>
-                        <span className="text-xs text-slate-400">
-                          {player.id === myPlayerId ? 'أنت' : player.connected ? 'متصل الآن' : 'انقطع مؤقتاً'}
-                        </span>
-                      </div>
+              {/* Host Settings & Start Button */}
+              <aside className="lg:col-span-5 space-y-4 rounded-2xl border border-white/10 bg-[#121820]/85 p-5 backdrop-blur-md">
+                <div>
+                  <h3 className="font-display text-lg font-bold text-white">إعدادات المباراة</h3>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    {MODE_LABELS[snapshot.mode].title} · بدون نيران صديقة داخل نفس الفريق
+                  </p>
+                </div>
+
+                {isHost && (
+                  <>
+                    <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-black/30 p-1">
+                      {(['br', 'dm', 'training'] as GameMode[]).map((m) => (
+                        <button
+                          key={m}
+                          onClick={() => onUpdateSettings({ mode: m })}
+                          className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors ${
+                            snapshot.mode === m ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          {MODE_LABELS[m].title}
+                        </button>
+                      ))}
                     </div>
-                    <span
-                      className={`text-xs font-bold ${
-                        player.ready || player.isHost ? 'text-emerald-400' : 'text-slate-400'
+
+                    <button
+                      onClick={() => onUpdateSettings({ useGpsPositions: !snapshot.useGpsPositions })}
+                      className={`flex w-full min-h-[44px] items-center justify-between rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors ${
+                        snapshot.useGpsPositions
+                          ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                          : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
                       }`}
                     >
-                      {player.isHost ? 'المضيف' : player.ready ? 'جاهز' : 'قيد الانتظار'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
+                      <span className="flex items-center gap-2">
+                        <MapPin className="h-4 w-4 text-sky-400" />
+                        <span>مزامنة الموقع GPS (للعب بالخارج)</span>
+                      </span>
+                      <span>{snapshot.useGpsPositions ? 'مفعّل' : 'مغلق'}</span>
+                    </button>
+                  </>
+                )}
 
-            <aside className="lg:col-span-5 space-y-5 rounded-2xl border border-white/10 bg-[#121820]/85 p-6 backdrop-blur-md">
-              <div>
-                <h3 className="font-display text-lg font-bold text-white">إعدادات الجولة</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  {MODE_LABELS[snapshot.mode].title} · {snapshot.arenaTheme === 'urban' ? 'أسطح المدينة' : 'الموقع الصحراوي'}
-                </p>
-              </div>
+                <button
+                  onClick={togglePreviewCamera}
+                  className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 text-xs font-bold text-white transition-colors hover:bg-white/20"
+                >
+                  <Camera className="h-4 w-4 text-amber-400" />
+                  <span>{camera.streamActive ? 'الكاميرا مفتوحة وجاهزة' : 'افتح الكاميرا قبل البدء'}</span>
+                </button>
 
-              {isHost && (
-                <>
-                  <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-black/30 p-1">
-                    {(['br', 'dm', 'training'] as GameMode[]).map((m) => (
-                      <button
-                        key={m}
-                        onClick={() => onUpdateSettings({ mode: m })}
-                        className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors ${
-                          snapshot.mode === m ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-white/10'
-                        }`}
-                      >
-                        {MODE_LABELS[m].title}
-                      </button>
-                    ))}
-                  </div>
-
+                {isHost ? (
                   <button
-                    onClick={() => onUpdateSettings({ useGpsPositions: !snapshot.useGpsPositions })}
-                    className={`flex w-full min-h-[46px] items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-bold transition-colors ${
-                      snapshot.useGpsPositions
-                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                        : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                    onClick={handleStartWithCamera}
+                    className="flex w-full min-h-[52px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 shadow-lg shadow-amber-500/20 transition-colors hover:bg-amber-400 active:scale-[0.98]"
+                  >
+                    <Play className="h-5 w-5 fill-current" />
+                    <span>افتح الكاميرا وابدأ المعركة</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => onToggleReady(!me?.ready)}
+                    className={`flex w-full min-h-[52px] items-center justify-center rounded-xl text-base font-extrabold transition-colors active:scale-[0.98] ${
+                      me?.ready
+                        ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                        : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                     }`}
                   >
-                    <span className="flex items-center gap-2">
-                      <MapPin className="h-4 w-4 text-sky-400" />
-                      <span>مزامنة الموقع الحقيقي GPS (للعب بالخارج)</span>
-                    </span>
-                    <span>{snapshot.useGpsPositions ? 'مفعّل' : 'مغلق'}</span>
+                    {me?.ready ? 'أنا جاهز (إلغاء)' : 'تأكيد الجاهزية'}
                   </button>
-                </>
-              )}
-
-              <button
-                onClick={togglePreviewCamera}
-                className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-bold text-white transition-colors hover:bg-white/20"
-              >
-                <Camera className="h-4 w-4 text-amber-400" />
-                <span>{camera.streamActive ? 'الكاميرا مفتوحة وجاهزة' : 'افتح الكاميرا قبل البدء'}</span>
-              </button>
-
-              {isHost ? (
-                <button
-                  onClick={() => void handleStartWithCamera(onStartMatch)}
-                  className="flex w-full min-h-[52px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 shadow-lg shadow-amber-500/20 transition-colors hover:bg-amber-400 active:scale-[0.98]"
-                >
-                  <Play className="h-5 w-5 fill-current" />
-                  <span>ابدأ المعركة الآن</span>
-                </button>
-              ) : (
-                <button
-                  onClick={() => onToggleReady(!me?.ready)}
-                  className={`flex w-full min-h-[52px] items-center justify-center rounded-xl text-base font-extrabold transition-colors active:scale-[0.98] ${
-                    me?.ready
-                      ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
-                      : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                  }`}
-                >
-                  {me?.ready ? 'أنا جاهز (إلغاء)' : 'تأكيد الجاهزية'}
-                </button>
-              )}
-            </aside>
+                )}
+              </aside>
+            </div>
           </div>
         ) : (
           /* Home Entry Lobby */
@@ -333,14 +407,14 @@ export function LobbyScreen({
             <div id="play-panel" className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-6 space-y-6">
                 <p className="text-sm font-semibold text-amber-400">
-                  واقع معزز مباشر · غرف أونلاين · قتال 360 درجة
+                  تيمين · من 1 ضد 1 لغاية 4 ضد 4 · واقع معزز بالكاميرا
                 </p>
                 <h1 className="font-display text-4xl font-extrabold leading-[1.15] text-white sm:text-5xl [text-wrap:balance]">
-                  معركة بقاء حقيقية أمامك بالكاميرا مع أصحابك
+                  معركة فريقين بالكاميرا ضد أصحابك
                 </h1>
                 <p className="max-w-xl text-base leading-relaxed text-slate-300">
-                  أنشئ غرفة في ثوانٍ، شارك الكود مع شلتك، افتح الكاميرا ولفّ حولك لرصد الخصوم
-                  وصناديق الدروب الحمراء قبل أن ينكمش الزون الأزرق.
+                  اختار فريقك (الأزرق أو الأحمر، من لاعب واحد لغاية 4 لاعبين في كل فريق)،
+                  اقترن مع أصحابك القريبين عبر كود QR أو بحث البلوتوث، وافتح الكاميرا لتبدأ الحرب فوراً.
                 </p>
 
                 <div className="flex items-center gap-4 pt-1">
@@ -367,11 +441,11 @@ export function LobbyScreen({
                 </div>
               </div>
 
-              <section className="lg:col-span-6 rounded-2xl border border-white/10 bg-[#121820]/85 p-6 backdrop-blur-md shadow-2xl space-y-6">
+              <section className="lg:col-span-6 rounded-2xl border border-white/10 bg-[#121820]/85 p-6 backdrop-blur-md shadow-2xl space-y-5">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <h2 className="font-display text-xl font-bold text-white">إنشاء غرفة جديدة</h2>
-                    <span className="text-xs text-slate-400">حتى 12 لاعب</span>
+                    <h2 className="font-display text-xl font-bold text-white">إنشاء غرفة فريقين</h2>
+                    <span className="text-xs text-slate-400">1–4 لكل فريق</span>
                   </div>
 
                   {/* Mode segmented tabs */}
@@ -392,6 +466,31 @@ export function LobbyScreen({
                   </div>
                   <p className="mt-2 text-xs text-slate-400">{MODE_LABELS[mode].desc}</p>
                 </div>
+
+                {/* Preferred Team Selection */}
+                {mode !== 'training' && (
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-300 mb-2">اختر فريقك المبدئي</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['alpha', 'bravo'] as TeamId[]).map((tId) => (
+                        <button
+                          key={tId}
+                          onClick={() => setPreferredTeam(tId)}
+                          className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border text-xs font-bold transition-colors ${
+                            preferredTeam === tId
+                              ? tId === 'alpha'
+                                ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                                : 'border-red-400 bg-red-500/20 text-red-200'
+                              : 'border-white/10 bg-black/30 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: TEAMS[tId].color }} />
+                          <span>{TEAMS[tId].name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Arena fallback backdrop selector */}
                 <div className="flex items-center justify-between gap-3">
@@ -418,14 +517,19 @@ export function LobbyScreen({
 
                 <button
                   disabled={!connected}
-                  onClick={() => onCreateRoom(activeName, mode, arenaTheme)}
+                  onClick={() => {
+                    if (mode === 'training') {
+                      void camera.setCameraMode('environment');
+                    }
+                    onCreateRoom(activeName, mode, arenaTheme, preferredTeam);
+                  }}
                   className="flex w-full min-h-[52px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 active:scale-[0.98] disabled:opacity-50"
                 >
                   <Play className="h-5 w-5 fill-current" />
-                  <span>{mode === 'training' ? 'ابدأ التدريب فوراً' : 'إنشاء غرفة ودعوة الأصحاب'}</span>
+                  <span>{mode === 'training' ? 'افتح الكاميرا وابدأ التدريب' : 'إنشاء غرفة ودعوة الأصحاب'}</span>
                 </button>
 
-                <div className="border-t border-white/10 pt-5">
+                <div className="border-t border-white/10 pt-4">
                   <label htmlFor="room-code-input" className="block text-xs font-semibold text-slate-300 mb-2">
                     عندك رمز غرفة من صاحبك؟
                   </label>
@@ -442,7 +546,7 @@ export function LobbyScreen({
                     />
                     <button
                       disabled={!connected || joinCode.trim().length < 4}
-                      onClick={() => onJoinRoom(joinCode.trim(), activeName)}
+                      onClick={() => onJoinRoom(joinCode.trim(), activeName, preferredTeam)}
                       className="min-h-[48px] rounded-xl border border-white/20 bg-white/10 px-6 text-sm font-bold text-white transition-colors hover:bg-white/20 disabled:opacity-40 whitespace-nowrap shrink-0"
                     >
                       انضمام
@@ -452,7 +556,7 @@ export function LobbyScreen({
               </section>
             </div>
 
-            {/* Quiet 3-column tactical feature strip */}
+            {/* Honest Bluetooth & Feature Strip */}
             <section
               id="features"
               className="mt-14 grid grid-cols-1 gap-6 border-t border-white/10 pt-10 md:grid-cols-3"
@@ -465,24 +569,27 @@ export function LobbyScreen({
                   className="h-16 w-16 rounded-xl object-cover shrink-0 border border-white/10"
                 />
                 <div>
-                  <h3 className="font-display text-lg font-bold text-white">دروب وقناصة AWM</h3>
+                  <h3 className="font-display text-lg font-bold text-white">تيمين 1 ضد 1 لـ 4 ضد 4</h3>
                   <p className="mt-1 text-sm leading-relaxed text-slate-400">
-                    صوّب وأطلق على صناديق الدروب الزرقاء ذات الدخان الأحمر لتفتح درعاً كاملاً أو قناصة AWM.
+                    الفريق الأزرق ضد الفريق الأحمر مع منع النيران الصديقة ونقاط قتل جماعية وصناديق دروب.
                   </p>
                 </div>
               </div>
 
               <div>
-                <h3 className="font-display text-lg font-bold text-white">كاميرا AR وجيروسكوب</h3>
+                <h3 className="font-display text-lg font-bold text-white flex items-center gap-2">
+                  <Bluetooth className="h-4 w-4 text-sky-400" />
+                  <span>بلوتوث واقتران قريب</span>
+                </h3>
                 <p className="mt-1 text-sm leading-relaxed text-slate-400">
-                  العب بكاميرا الجوال الخلفية مع دوران 360 درجة، أو على الكمبيوتر بالماوس و WASD مع خلفية تكتيكية.
+                  يتضمن بحث بلوتوث وكود QR للدخول السريع. ولأن متصفحات الويب تمنع نقل بيانات اللعب مباشرة بالبلوتوث بين هاتفين، تعمل المزامنة فوراً عبر الغرفة (هوت سبوت أو Wi-Fi).
                 </p>
               </div>
 
               <div>
-                <h3 className="font-display text-lg font-bold text-white">زون أزرق متقلص</h3>
+                <h3 className="font-display text-lg font-bold text-white">كاميرا AR تفتح تلقائياً</h3>
                 <p className="mt-1 text-sm leading-relaxed text-slate-400">
-                  تماماً مثل الباتل رويال: المنطقة الآمنة تضيق باستمرار لإجبار كل المقاتلين على المواجهة الأخيرة.
+                  بمجرد بدء المعركة تفتح الكاميرا الخلفية تلقائياً مع جيروسكوب الهاتف لرصد فريق الخصم في محيطك.
                 </p>
               </div>
             </section>

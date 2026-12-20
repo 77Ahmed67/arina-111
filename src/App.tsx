@@ -80,6 +80,7 @@ export default function App() {
       onJoinRoom={socket.joinRoom}
       onLeaveRoom={socket.leaveRoom}
       onToggleReady={socket.setReady}
+      onSwitchTeam={socket.switchTeam}
       onUpdateSettings={socket.updateSettings}
       onStartMatch={socket.startMatch}
     />

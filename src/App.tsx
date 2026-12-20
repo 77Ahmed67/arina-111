@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LobbyScreen } from './components/LobbyScreen';
 import { RealArBattleView } from './components/RealArBattleView';
 import { ResultModal } from './components/ResultModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { useCamera } from './hooks/useCamera';
 import { useGameSocket } from './hooks/useGameSocket';
 import { useP2PRoom } from './hooks/useP2PRoom';
@@ -105,31 +106,35 @@ export default function App() {
             onLeave={handleLeave}
           />
         )}
+        <OfflineIndicator />
       </>
     );
   }
 
   return (
-    <LobbyScreen
-      transport={activeTransport}
-      onChangeTransport={setTransport}
-      serverConnected={ws.connected}
-      autoJoining={autoJoining}
-      p2p={p2p}
-      snapshot={activeRoom.snapshot}
-      myPlayerId={activeRoom.playerId}
-      error={activeRoom.error}
-      camera={camera}
-      initialRoomCode={initialRoomCode}
-      onClearError={activeRoom.clearError}
-      onCreateOnlineRoom={ws.createRoom}
-      onJoinOnlineRoom={ws.joinRoom}
-      onLeaveRoom={handleLeave}
-      onToggleReady={activeRoom.setReady}
-      onSwitchTeam={activeRoom.switchTeam}
-      onSetShirtColor={activeRoom.setShirtColor}
-      onUpdateSettings={activeRoom.updateSettings}
-      onStartMatch={activeRoom.startMatch}
-    />
+    <>
+      <LobbyScreen
+        transport={activeTransport}
+        onChangeTransport={setTransport}
+        serverConnected={ws.connected}
+        autoJoining={autoJoining}
+        p2p={p2p}
+        snapshot={activeRoom.snapshot}
+        myPlayerId={activeRoom.playerId}
+        error={activeRoom.error}
+        camera={camera}
+        initialRoomCode={initialRoomCode}
+        onClearError={activeRoom.clearError}
+        onCreateOnlineRoom={ws.createRoom}
+        onJoinOnlineRoom={ws.joinRoom}
+        onLeaveRoom={handleLeave}
+        onToggleReady={activeRoom.setReady}
+        onSwitchTeam={activeRoom.switchTeam}
+        onSetShirtColor={activeRoom.setShirtColor}
+        onUpdateSettings={activeRoom.updateSettings}
+        onStartMatch={activeRoom.startMatch}
+      />
+      <OfflineIndicator />
+    </>
   );
 }

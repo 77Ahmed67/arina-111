@@ -33,6 +33,7 @@ import type { TransportMode } from '../App';
 import { ASSETS } from '../lib/assets';
 import { soundEngine } from '../lib/audio';
 import { ColorCalibratorModal } from './ColorCalibratorModal';
+import { PWAInstallButton } from './PWAInstallButton';
 import { NearbyPairing } from './NearbyPairing';
 import { QrScannerModal } from './QrScannerModal';
 import { ServerlessPairingCard } from './ServerlessPairingCard';
@@ -342,8 +343,8 @@ export function LobbyScreen({
       <div className="fixed inset-0 bg-gradient-to-b from-[#0c1015]/80 via-[#0c1015]/60 to-[#0c1015]/95" />
 
       {/* Top Bar */}
-      <header className="relative z-20 mx-auto flex max-w-6xl items-center justify-between gap-6 px-5 py-5 sm:px-8">
-        <span className="font-display text-2xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
+      <header className="relative z-20 mx-auto flex max-w-6xl items-center justify-between gap-2.5 px-4 py-4 sm:gap-6 sm:px-8 sm:py-5">
+        <span className="font-display text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 sm:text-2xl">
           ساحة AR
         </span>
 
@@ -363,22 +364,27 @@ export function LobbyScreen({
           </span>
         </nav>
 
-        <button
-          onClick={togglePreviewCamera}
-          className="flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-white backdrop-blur-md hover:bg-white/20 whitespace-nowrap shrink-0"
-        >
-          {camera.streamActive ? (
-            <>
-              <VideoOff className="h-4 w-4 text-amber-300" />
-              <span>إيقاف الكاميرا</span>
-            </>
-          ) : (
-            <>
-              <Camera className="h-4 w-4 text-amber-400" />
-              <span>تجربة الكاميرا</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton />
+          <button
+            onClick={togglePreviewCamera}
+            className="flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white backdrop-blur-md hover:bg-white/20 whitespace-nowrap shrink-0 sm:px-4"
+          >
+            {camera.streamActive ? (
+              <>
+                <VideoOff className="h-4 w-4 text-amber-300" />
+                <span className="hidden sm:inline">إيقاف الكاميرا</span>
+                <span className="sm:hidden">إيقاف</span>
+              </>
+            ) : (
+              <>
+                <Camera className="h-4 w-4 text-amber-400" />
+                <span className="hidden sm:inline">تجربة الكاميرا</span>
+                <span className="sm:hidden">الكاميرا</span>
+              </>
+            )}
+          </button>
+        </div>
       </header>
 
       <main className="relative z-10 mx-auto max-w-6xl px-5 pb-14 pt-4 sm:px-8 sm:pt-8">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Bluetooth, Check, Copy, Info, QrCode, ScanLine, UserPlus } from 'lucide-react';
+import { Check, Copy, Info, QrCode, ScanLine, UserPlus } from 'lucide-react';
 import type { CameraState } from '../hooks/useCamera';
 import { QrScannerModal } from './QrScannerModal';
 
@@ -14,16 +14,6 @@ interface ServerlessPairingCardProps {
   onGenerateOffer: () => Promise<string | null>;
   onAcceptAnswer: (code: string) => Promise<boolean>;
   onClearCodes: () => void;
-}
-
-interface BluetoothDeviceLike {
-  name?: string;
-}
-
-interface NavigatorWithBluetooth extends Navigator {
-  bluetooth?: {
-    requestDevice: (options: { acceptAllDevices?: boolean }) => Promise<BluetoothDeviceLike>;
-  };
 }
 
 export function ServerlessPairingCard({
@@ -40,7 +30,6 @@ export function ServerlessPairingCard({
   const [answerInput, setAnswerInput] = useState('');
   const [copied, setCopied] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
-  const [btMsg, setBtMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!pendingOfferCode || !qrCanvasRef.current) return;
@@ -75,20 +64,6 @@ export function ServerlessPairingCard({
     }
   };
 
-  const handleBtCheck = async () => {
-    const nav = navigator as NavigatorWithBluetooth;
-    if (!nav.bluetooth?.requestDevice) {
-      setBtMsg('متصفحك لا يدعم Web Bluetooth. استخدم ربط البلوتوث بالإنترنت (Bluetooth Tethering) أو هوت سبوت ثم اقترن بالـ QR.');
-      return;
-    }
-    try {
-      const dev = await nav.bluetooth.requestDevice({ acceptAllDevices: true });
-      setBtMsg(`تم العثور على "${dev.name || 'جهاز قريب'}" — للعب بدون سيرفر فعّل الهوت سبوت أو ربط البلوتوث ثم امسح كود QR.`);
-    } catch {
-      setBtMsg('تم إلغاء البحث. يمكنك الاقتران فوراً بكود QR أو النسخ بدون سيرفر.');
-    }
-  };
-
   if (!isHost) {
     return (
       <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/25 p-4 text-sm text-emerald-100">
@@ -109,24 +84,10 @@ export function ServerlessPairingCard({
             <span>إضافة أصحابك بدون سيرفر (مباشر بين الهواتف)</span>
           </h3>
           <p className="text-xs text-slate-400">
-            متصلين الآن: <strong className="font-mono-num text-amber-300">{connectedPeers}</strong> · يشتغل على هوت سبوت أو ربط البلوتوث أو نفس الواي فاي
+            متصلين الآن: <strong className="font-mono-num text-amber-300">{connectedPeers}</strong> · يشتغل بدون سيرفر على هوت سبوت أو مشاركة نت بالبلوتوث أو نفس الواي فاي
           </p>
         </div>
-
-        <button
-          onClick={() => void handleBtCheck()}
-          className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 text-xs font-bold text-sky-200 hover:bg-sky-500/25"
-        >
-          <Bluetooth className="h-4 w-4" />
-          <span>بحث بلوتوث</span>
-        </button>
       </div>
-
-      {btMsg && (
-        <p className="rounded-lg border border-sky-400/25 bg-sky-950/40 px-3 py-2 text-xs text-sky-100">
-          {btMsg}
-        </p>
-      )}
 
       {!pendingOfferCode ? (
         <button
